@@ -70,7 +70,7 @@ struct MixerState {
     // "This song": "THIS SONG", "", "", and "How loud each part is in this song, and where it sits, for everyone."
     juce::String panelTitle, panelLabel, panelChannels, panelText;
     model::OutputLabel panelLabelKind = model::OutputLabel::Monitor;
-    int bus = -1;                                                 // an output view: the output's bus (its "Playing now"); else -1
+    int bus = -1;                                                 // an output view: the output's bus (its strip's meter); else -1
     // The box under the side panel, "WHAT EACH OUTPUT GETS · LOUDEST MOMENT", from the level check: one line per output of
     // the rig, "Headphones · 1/2", its meter filled to (peak + 23) / 23 (the mockup's scale), and the peak, "-9 dB"; or
     // "clips" with a red meter and the detail "Bar 97: 1.4 dB over. Turn a part down."; or "silent"; or "not used" with no

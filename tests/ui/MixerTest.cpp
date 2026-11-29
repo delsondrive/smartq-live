@@ -220,9 +220,15 @@ TEST_CASE("a tick of the session with nothing new in it costs the mixer one stat
         CHECK(page.panel().statesMade() == states + 1);
         CHECK(page.layoutsDone() == layouts);
     }
-    // Something the page shows changed: it is laid out again.
+    // The output's trim is on its own strip, which follows by itself: the page isn't laid out again for it.
     const int layouts = page.layoutsDone();
     s.setLevel({LevelTarget::Kind::OutputTrim, {}, {}, rig.outputs[0].id, {}}, -12.5f, "trim");
+    s.changes().sendSynchronousChangeMessage();
+    REQUIRE(page.panel().state().outputStrip.has_value());
+    CHECK(page.panel().state().outputStrip->db == std::optional<float>(-12.5f));
+    CHECK(page.layoutsDone() == layouts);
+    // Something the page shows changed (a song's title: the dropdown's width follows it): it is laid out again.
+    s.commands().run("song.setInfo", params({{"songId", songId}, {"title", "A much longer title than before"}}));
     s.changes().sendSynchronousChangeMessage();
     CHECK(page.layoutsDone() > layouts);
     s.perform(app::Action::Stop);
@@ -298,7 +304,7 @@ TEST_CASE("a fader step stays quick in a band of 50 songs", "[benchmark]") {
     CHECK(each < 2.0);
 }
 
-TEST_CASE("an output's \"Playing now\" shown again starts from nothing", "[mixer]") {
+TEST_CASE("an output's own strip shown again starts its meter from nothing", "[mixer]") {
     DemoSession d; auto& s = *d.session;
     auto& rig = *s.model().rig(s.rigId());
     const auto songId = d.setlist().entries[0].songId;
@@ -307,24 +313,45 @@ TEST_CASE("an output's \"Playing now\" shown again starts from nothing", "[mixer
     ui::MixerPage page(s);  window.addAndMakeVisible(page);
     page.openSong(songId);  page.chooseOutput(rig.outputs[0].id);
     snapshot(page, 1280, 698);
+    const auto outputStrip = [&page]() -> ChannelStrip& {          // the output's own strip, after the roles'
+        auto* strip = page.panel().stripAt(static_cast<int>(page.panel().state().strips.size()));
+        REQUIRE(strip != nullptr);
+        return *strip;
+    };
     s.playSong(songId, 0.0);
     s.advanceWithoutDevice(48000);
     page.tickMeters(0.0);                                         // a new bus: what the reader held goes
     s.advanceWithoutDevice(4800);
     page.tickMeters(33.0);
-    CHECK(page.playingNowDb(0) > -60.0f);                         // the headphones get the song
+    CHECK(outputStrip().meterDb(0) > -60.0f);                     // the headphones get the song
 
     page.setVisible(false);                                       // another page while the song plays on
     juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
     s.advanceWithoutDevice(48000);
     page.setVisible(true);
     page.tickMeters(100.0);
-    CHECK(page.playingNowDb(0) == ChannelStrip::kMinDb);          // nothing from while it was away
-    CHECK(page.playingNowDb(1) == ChannelStrip::kMinDb);
+    CHECK(outputStrip().meterDb(0) == ChannelStrip::kMinDb);      // nothing from while it was away
+    CHECK(outputStrip().meterDb(1) == ChannelStrip::kMinDb);
     s.advanceWithoutDevice(4800);
     page.tickMeters(133.0);
-    CHECK(page.playingNowDb(0) > -60.0f);
+    CHECK(outputStrip().meterDb(0) > -60.0f);
     s.perform(app::Action::Stop);
+}
+
+TEST_CASE("an output's side panel leaves its level and meter to its strip", "[mixer]") {
+    DemoSession d; auto& s = *d.session;
+    auto& rig = *s.model().rig(s.rigId());
+    sqlive::test::ScopedLook look;
+    juce::Component window;
+    ui::MixerPage page(s);  window.addAndMakeVisible(page);
+    page.openSong(d.setlist().entries[0].songId);
+    page.chooseOutput(rig.outputs[0].id);
+    snapshot(page, 1280, 698);
+    for (auto* child : page.getChildren()) {                      // nothing in the side box but what it draws itself
+        INFO(child->getName());
+        CHECK_FALSE((child->isVisible() && page.sideBounds().intersects(child->getBounds())));
+    }
+    REQUIRE(page.panel().state().outputStrip.has_value());        // the strip has them
 }
 
 // ---- Effects on the mixer (docs/mockups/effects.html, #mixer and #output) ------------------------------------------------
