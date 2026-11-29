@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Song parts mockup</title>
+<!-- Adding, replacing and removing a song's parts in the Song editor. Frames at 1280 x 760, one per #hash: #part (a part
+     selected: its card on the right, its menu open, "+ Add parts" under the tracks), #drop-add (audio files dragged over the
+     tracks), #drop-replace (one file held over a part), #add (the Add parts window), #replaced (after a replace). No hash:
+     every frame, one under the other. Static. -->
+<style>
+:root{
+  --bg1:#0e0c11;--bg2:#17131b;--glow:#241b2c;--panel:#121016;--field:rgba(255,255,255,.07);
+  --hair:rgba(255,255,255,.11);--text:#f5f2f6;--mid:#c9c2cf;--dim:#9a90a2;
+  --ember:#f29a78;--mint:#6ff0c8;--danger:#ff6f7d;--caution:#ffb547;
+  --p-keys:#ff9a68;--p-synth:#e070ff;--p-gtr:#a8dc68;--p-bass:#3fd39a;--p-drums:#e9d568;--p-shaker:#b8c0cc;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#08070a;color:var(--text);font:13px/1.4 "Segoe UI",system-ui,sans-serif}
+.frame{width:1280px;height:760px;position:relative;overflow:hidden;display:flex;flex-direction:column;margin-bottom:20px;
+  background:radial-gradient(1200px 500px at 50% -10%,var(--glow),transparent),linear-gradient(var(--bg1),var(--bg2))}
+body.one .frame{display:none;margin:0} body.one .frame.shown{display:flex}
+.top{display:flex;align-items:center;gap:20px;padding:0 16px;height:62px;border-bottom:1px solid var(--hair);background:rgba(0,0,0,.25);flex-shrink:0}
+.logo{display:flex;align-items:center;gap:8px;font-weight:700;letter-spacing:.5px;font-size:14px}
+.logo i{width:22px;height:22px;border-radius:50%;border:3px solid var(--mint);display:inline-block}
+.logo small{color:var(--ember);font-weight:600;font-size:12px}
+.tabs{display:flex;gap:4px}
+.tabs span{padding:6px 12px;border-radius:8px;color:var(--dim);font-weight:600}
+.tabs span.on{background:var(--field);color:var(--text);box-shadow:inset 0 -2px 0 var(--mint)}
+.grow{flex:1}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:8px;background:var(--field);border:1px solid var(--hair);color:var(--mid);font-size:13px;font-weight:600;white-space:nowrap}
+.btn.primary{background:var(--mint);border-color:var(--mint);color:#0e0c11}
+.btn.danger{color:var(--danger);border-color:rgba(255,111,125,.35);background:rgba(255,111,125,.08)}
+.pillred{padding:3px 10px;border-radius:20px;font-size:12px;border:1px solid rgba(255,111,125,.5);color:var(--danger)}
+.modesw{display:flex;border:1px solid var(--hair);border-radius:8px;overflow:hidden;font-size:12px;font-weight:600}
+.modesw span{padding:6px 12px;color:var(--dim)} .modesw span.on{background:var(--mint);color:#0e0c11}
+.main{flex:1;display:flex;min-height:0}
+.songs{width:200px;padding:14px 10px;border-right:1px solid var(--hair);flex-shrink:0}
+.songs h4,.card h4{margin:0 0 8px;font-size:11px;letter-spacing:.8px;color:var(--dim);font-weight:700}
+.songs div{padding:8px 10px;border-radius:8px;color:var(--mid);margin-bottom:4px}
+.songs div.on{border:1px solid var(--mint);color:var(--text);background:rgba(111,240,200,.06)}
+.songs .new{border:1px dashed rgba(111,240,200,.45);color:var(--mint);text-align:center;font-weight:600}
+.centre{flex:1;display:flex;flex-direction:column;min-width:0}
+.hdr{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--hair)}
+.hdr b{font-size:19px;margin-right:6px}
+.chip{padding:4px 9px;border-radius:7px;background:var(--field);border:1px solid var(--hair);font-size:12px;color:var(--mid)}
+.lanes{flex:1;position:relative;overflow:hidden}
+.lane{display:flex;height:34px;border-bottom:1px solid rgba(255,255,255,.05);position:relative}
+.lane .nm{width:150px;flex-shrink:0;display:flex;align-items:center;gap:7px;padding:0 10px;font-weight:600;border-right:1px solid var(--hair);color:var(--mid)}
+.lane .nm .dot{width:8px;height:8px;border-radius:50%;background:var(--c)}
+.lane .nm small{margin-left:auto;color:var(--dim);font-weight:400;font-size:11px}
+.lane .tl{flex:1;position:relative}
+.lane.ruler{height:26px;color:var(--dim);font-size:11px} .lane.ruler .tl{display:flex;align-items:center;gap:0}
+.lane.ruler .tl span{flex:1;padding-left:4px;border-left:1px solid rgba(255,255,255,.06)}
+.secs{display:flex;gap:2px;position:absolute;inset:6px 0}
+.secs span{border-radius:4px;font-size:11px;font-weight:600;color:#0e0c11;padding:2px 6px}
+.part{height:46px}
+.part .nm{color:var(--text)}
+.wave{position:absolute;inset:5px 6px;border-radius:3px;
+  background:repeating-linear-gradient(90deg,var(--c) 0 2px,transparent 2px 4px);
+  -webkit-mask:linear-gradient(transparent 0,#000 18%,#000 82%,transparent 100%);opacity:.75}
+.wave.short{right:22%}
+.part.sel{background:rgba(111,240,200,.05)} .part.sel .nm{box-shadow:inset 3px 0 0 var(--mint);color:var(--text)}
+.part.dimmed{opacity:.35}
+.cursor{position:absolute;top:0;bottom:0;left:52%;width:2px;background:rgba(255,255,255,.75)}
+.addlane{margin:8px 10px;height:40px;border:1px dashed rgba(111,240,200,.4);border-radius:8px;display:flex;align-items:center;gap:10px;padding:0 14px;color:var(--dim)}
+.addlane b{color:var(--mint);font-weight:700}
+.addlane.hot{height:120px;justify-content:center;flex-direction:column;gap:4px;border:2px dashed var(--mint);background:rgba(111,240,200,.08);color:var(--mid);font-size:14px}
+.addlane.hot b{font-size:17px}
+.dock{height:30px;border-top:1px solid var(--hair);display:flex;align-items:center;padding:0 12px;font-size:11px;letter-spacing:.8px;color:var(--dim);font-weight:700;background:rgba(0,0,0,.2)}
+.dock span{margin-left:auto;font-weight:600;letter-spacing:0}
+.status{height:30px;border-top:1px solid var(--hair);display:flex;align-items:center;gap:10px;padding:0 12px;font-size:12px;color:var(--dim)}
+.status .done{color:var(--mint)} .status u{color:var(--mint);text-decoration:none;font-weight:700}
+.status kbd,.menu kbd{border:1px solid var(--hair);border-radius:4px;padding:0 5px;font:11px "Segoe UI";color:var(--mid)}
+.side{width:280px;padding:12px;border-left:1px solid var(--hair);display:flex;flex-direction:column;gap:10px;flex-shrink:0}
+.card{background:var(--panel);border:1px solid var(--hair);border-radius:10px;padding:12px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:7px 0;color:var(--mid)}
+.dd{display:inline-flex;align-items:center;gap:8px;background:var(--field);border:1px solid var(--hair);border-radius:6px;padding:4px 9px;color:var(--text);min-width:120px;justify-content:space-between}
+.dd::after{content:"▾";color:var(--dim);font-size:10px}
+.dd.need{border-color:var(--caution);color:var(--caution)}
+.file{background:rgba(0,0,0,.25);border:1px solid rgba(255,255,255,.06);border-radius:8px;padding:8px 10px;margin:8px 0}
+.file b{display:block;color:var(--text);font-weight:600}
+.file small{color:var(--dim)}
+.buttons{display:flex;gap:8px;margin-top:10px}
+.note{color:var(--dim);font-size:12px;margin:8px 0 0}
+.note.warn{color:var(--caution)}
+.menu{position:absolute;left:96px;top:250px;width:210px;background:#211b27;border:1px solid var(--hair);border-radius:8px;padding:5px;box-shadow:0 12px 30px rgba(0,0,0,.6);z-index:5}
+.menu div{padding:6px 10px;border-radius:5px;color:var(--mid);display:flex;justify-content:space-between}
+.menu div.hot{background:rgba(111,240,200,.14);color:var(--text)}
+.menu hr{border:0;border-top:1px solid var(--hair);margin:4px 0}
+.menu .red{color:var(--danger)}
+.ghost{position:absolute;z-index:6;background:#2a2331;border:1px solid var(--mint);border-radius:8px;padding:7px 11px;font-size:12px;font-weight:600;
+  box-shadow:0 10px 24px rgba(0,0,0,.6);display:flex;gap:8px;align-items:center}
+.ghost em{font-style:normal;background:var(--mint);color:#0e0c11;border-radius:10px;padding:0 7px;font-weight:800}
+.replace{position:absolute;inset:2px 2px;border:2px solid var(--mint);border-radius:6px;background:rgba(111,240,200,.12);display:flex;align-items:center;justify-content:center;
+  font-weight:700;color:var(--text);font-size:13px;z-index:2}
+.veil{position:absolute;inset:62px 0 0 0;background:rgba(5,4,7,.7);z-index:8;display:grid;place-items:center}
+.dialog{width:820px;background:#18141d;border:1px solid var(--hair);border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.7);overflow:hidden}
+.dialog .head{padding:16px 18px 6px;font-size:17px;font-weight:700}
+.dialog .sub{padding:0 18px 12px;color:var(--dim)}
+table{width:100%;border-collapse:collapse}
+th{font-size:11px;letter-spacing:.8px;color:var(--dim);text-align:left;padding:7px 10px;border-bottom:1px solid var(--hair);font-weight:700}
+td{padding:8px 10px;border-bottom:1px solid rgba(255,255,255,.05);color:var(--mid)}
+td.fn{color:var(--dim);font-size:12px}
+.name{background:var(--field);border:1px solid var(--hair);border-radius:6px;padding:4px 8px;color:var(--text);display:inline-block;min-width:130px}
+.tog{width:30px;height:16px;border-radius:9px;background:var(--mint);display:inline-block;position:relative;vertical-align:middle}
+.tog::after{content:"";position:absolute;right:2px;top:2px;width:12px;height:12px;border-radius:50%;background:#0e0c11}
+.tog.off{background:rgba(255,255,255,.15)} .tog.off::after{left:2px;right:auto;background:var(--dim)}
+tr.out td{opacity:.5}
+.foot{display:flex;align-items:center;gap:10px;padding:12px 18px;border-top:1px solid var(--hair)}
+.foot .grow{color:var(--dim);font-size:12px}
+.chiplab{font-size:10px;font-weight:700;letter-spacing:.5px;padding:1px 6px;border-radius:4px;background:rgba(111,240,200,.15);color:var(--mint);margin-left:6px}
+</style>
+</head>
+<body>
+
+<!-- ======================================================================================================== #part -->
+<section class="frame" id="part">
+  <div class="top"><span class="logo"><i></i>SMART Q <small>LIVE</small></span>
+    <span class="tabs"><span>Setlists</span><span class="on">Song editor</span><span>Outputs</span><span>Setup</span></span>
+    <span class="grow"></span><span class="pillred">No audio</span><span class="btn">↶ Undo</span><span class="btn">Snapshots</span>
+    <span class="modesw"><span class="on">EDIT</span><span>SHOW</span></span></div>
+  <div class="main">
+    <div class="songs"><h4>ALL SONGS</h4><div class="on">First Light</div><div>Low Tide</div><div>Run</div><div class="new">+ New song</div></div>
+    <div class="centre">
+      <div class="hdr"><b>First Light</b><span class="chip">100 BPM</span><span class="chip">4/4</span><span class="chip">Key –</span><span class="chip">Count-in 1 bar</span></div>
+      <div class="lanes">
+        <div class="lane ruler"><div class="nm">BARS</div><div class="tl"><span>1</span><span>3</span><span>5</span><span>7</span><span>9</span><span>11</span><span>13</span><span>15</span></div></div>
+        <div class="lane"><div class="nm">Sections</div><div class="tl"><div class="secs"><span style="background:#8f8dff;flex:2">Intro</span><span style="background:#7fb6ff;flex:2">Verse 1</span><span style="background:#ffc163;flex:2">Chorus</span><span style="background:#b8b0c0;flex:2">Outro</span></div></div></div>
+        <div class="lane part" style="--c:var(--p-keys)"><div class="nm"><span class="dot"></span>Keys</div><div class="tl"><div class="wave"></div></div></div>
+        <div class="lane part sel" style="--c:var(--p-synth)"><div class="nm"><span class="dot"></span>Synth</div><div class="tl"><div class="wave"></div></div></div>
+        <div class="lane part" style="--c:var(--p-gtr)"><div class="nm"><span class="dot"></span>Guitars</div><div class="tl"><div class="wave short"></div></div></div>
+        <div class="lane part" style="--c:var(--p-bass)"><div class="nm"><span class="dot"></span>Bass</div><div class="tl"><div class="wave"></div></div></div>
+        <div class="lane part" style="--c:var(--p-drums)"><div class="nm"><span class="dot"></span>Drums</div><div class="tl"><div class="wave"></div></div></div>
+        <div class="addlane"><b>+ Add parts</b>Drop audio files here, or click to choose them. Each one starts with the song.</div>
+        <div class="cursor" style="left:58%"></div>
+        <div class="menu" style="top:132px">
+          <div>Rename…</div><div>Role <span>▸</span></div><hr>
+          <div class="hot">Replace audio…</div><hr>
+          <div class="red">Remove part… <kbd>Del</kbd></div>
+        </div>
+      </div>
+      <div class="dock">MIXER · THIS SONG<span>▴ Mixer</span></div>
+    </div>
+    <div class="side">
+      <div class="card"><h4>PART · SYNTH</h4>
+        <div class="row">Name<span class="name" style="min-width:150px">Synth</span></div>
+        <div class="row">Role<span class="dd">Synth</span></div>
+        <div class="file"><b>Synth.wav</b><small>Stereo · 3:42 · 48 kHz</small></div>
+        <div class="buttons"><span class="btn">Replace audio…</span><span class="btn danger">Remove</span></div>
+        <p class="note">Or drop a new file on its track. It keeps its level, pan, effects and automation.</p>
+      </div>
+      <div class="card"><h4>SONG</h4><div class="row">Bar 1 starts at<span class="name" style="min-width:70px;text-align:right">0 s</span></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================================================================================================== #drop-add -->
+<section class="frame" id="drop-add">
+  <div class="top"><span class="logo"><i></i>SMART Q <small>LIVE</small></span>
+    <span class="tabs"><span>Setlists</span><span class="on">Song editor</span><span>Outputs</span><span>Setup</span></span>
+    <span class="grow"></span><span class="pillred">No audio</span><span class="btn">↶ Undo</span><span class="btn">Snapshots</span>
+    <span class="modesw"><span class="on">EDIT</span><span>SHOW</span></span></div>
+  <div class="main">
+    <div class="songs"><h4>ALL SONGS</h4><div class="on">First Light</div><div>Low Tide</div><div>Run</div><div class="new">+ New song</div></div>
+    <div class="centre">
+      <div class="hdr"><b>First Light</b><span class="chip">100 BPM</span><span class="chip">4/4</span><span class="chip">Key –</span><span class="chip">Count-in 1 bar</span></div>
+      <div class="lanes">
+        <div class="lane ruler"><div class="nm">BARS</div><div class="tl"><span>1</span><span>3</span><span>5</span><span>7</span><span>9</span><span>11</span><span>13</span><span>15</span></div></div>
+        <div class="lane"><div class="nm">Sections</div><div class="tl"><div class="secs"><span style="background:#8f8dff;flex:2">Intro</span><span style="background:#7fb6ff;flex:2">Verse 1</span><span style="background:#ffc163;flex:2">Chorus</span><span style="background:#b8b0c0;flex:2">Outro</span></div></div></div>
+        <div class="lane part dimmed" style="--c:var(--p-keys)"><div class="nm"><span class="dot"></span>Keys</div><div class="tl"><div class="wave"></div></div></div>
+        <div class="lane part dimmed" style="--c:var(--p-synth)"><div class="nm"><span class="dot"></span>Synth</div><div class="tl"><div class="wave"></div></div></div>
+        <div class="lane part dimmed" style="--c:var(--p-gtr)"><div class="nm"><span class="dot"></span>Guitars</div><div class="tl"><div class="wave short"></div></div></div>
+        <div class="lane part dimmed" style="--c:var(--p-bass)"><div class="nm"><span class="dot"></span>Bass</div><div class="tl"><div class="wave"></div></div></div>
+        <div class="lane part dimmed" style="--c:var(--p-drums)"><div class="nm"><span class="dot"></span>Drums</div><div class="tl"><div class="wave"></div></div></div>
+        <div class="addlane hot"><b>Drop to add 3 parts to First Light</b>You choose their roles before anything is added.</div>
+        <div class="ghost" style="left:520px;top:395px"><em>3</em>Shaker.wav, Pad.wav, Click.wav</div>
+      </div>
+      <div class="dock">MIXER · THIS SONG<span>▴ Mixer</span></div>
+    </div>
+    <div class="side">
+      <div class="card"><h4>SONG</h4><div class="row">Bar 1 starts at<span class="name" style="min-width:70px;text-align:right">0 s</span></div></div>
+      <div class="card"><h4>CLICK</h4><div class="row">On<span class="tog"></span></div><div class="row">Sound<span class="dd">Wood block</span></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================================================ #drop-replace -->
+<section class="frame" id="drop-replace">
+  <div class="top"><span class="logo"><i></i>SMART Q <small>LIVE</small></span>
+    <span class="tabs"><span>Setlists</span><span class="on">Song editor</span><span>Outputs</span><span>Setup</span></span>
+    <span class="grow"></span><span class="pillred">No audio</span><span class="btn">↶ Undo</span><span class="btn">Snapshots</span>
+    <span class="modesw"><span class="on">EDIT</span><span>SHOW</span></span></div>
+  <div class="main">
+    <div class="songs"><h4>ALL SONGS</h4><div class="on">First Light</div><div>Low Tide</div><div>Run</div><div class="new">+ New song</div></div>
+    <div class="centre">
+      <div class="hdr"><b>First Light</b><span class="chip">100 BPM</span><span class="chip">4/4</span><span class="chip">Key –</span><span class="chip">Count-in 1 bar</span></div>
+      <div class="lanes">
+        <div class="lane ruler"><div class="nm">BARS</div><div class="tl"><span>1</span><span>3</span><span>5</span><span>7</span><span>9</span><span>11</span><span>13</span><span>15</span></div></div>
+        <div class="lane"><div class="nm">Sections</div><div class="tl"><div class="secs"><span style="background:#8f8dff;flex:2">Intro</span><span style="background:#7fb6ff;flex:2">Verse 1</span><span style="background:#ffc163;flex:2">Chorus</span><span style="background:#b8b0c0;flex:2">Outro</span></div></div></div>
+        <div class="lane part dimmed" style="--c:var(--p-keys)"><div class="nm"><span class="dot"></span>Keys</div><div class="tl"><div class="wave"></div></div></div>
+        <div class="lane part" style="--c:var(--p-synth)"><div class="nm"><span class="dot"></span>Synth</div><div class="tl"><div class="wave" style="opacity:.25"></div></div>
+          <div class="replace">Drop to replace Synth's audio with “Synth v2.wav”</div></div>
+        <div class="lane part dimmed" style="--c:var(--p-gtr)"><div class="nm"><span class="dot"></span>Guitars</div><div class="tl"><div class="wave short"></div></div></div>
+        <div class="lane part dimmed" style="--c:var(--p-bass)"><div class="nm"><span class="dot"></span>Bass</div><div class="tl"><div class="wave"></div></div></div>
+        <div class="lane part dimmed" style="--c:var(--p-drums)"><div class="nm"><span class="dot"></span>Drums</div><div class="tl"><div class="wave"></div></div></div>
+        <div class="addlane"><b>+ Add parts</b>Or drop it here to add it as a new part.</div>
+        <div class="ghost" style="left:640px;top:150px">Synth v2.wav</div>
+      </div>
+      <div class="dock">MIXER · THIS SONG<span>▴ Mixer</span></div>
+    </div>
+    <div class="side">
+      <div class="card"><h4>SONG</h4><div class="row">Bar 1 starts at<span class="name" style="min-width:70px;text-align:right">0 s</span></div></div>
+      <div class="card"><h4>CLICK</h4><div class="row">On<span class="tog"></span></div><div class="row">Sound<span class="dd">Wood block</span></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ========================================================================================================= #add -->
+<section class="frame" id="add">
+  <div class="top"><span class="logo"><i></i>SMART Q <small>LIVE</small></span>
+    <span class="tabs"><span>Setlists</span><span class="on">Song editor</span><span>Outputs</span><span>Setup</span></span>
+    <span class="grow"></span><span class="pillred">No audio</span><span class="btn">↶ Undo</span><span class="btn">Snapshots</span>
+    <span class="modesw"><span class="on">EDIT</span><span>SHOW</span></span></div>
+  <div class="main">
+    <div class="songs"><h4>ALL SONGS</h4><div class="on">First Light</div><div>Low Tide</div><div>Run</div></div>
+    <div class="centre"><div class="hdr"><b>First Light</b></div><div class="lanes"></div></div>
+  </div>
+  <div class="veil">
+    <div class="dialog">
+      <div class="head">Add parts to “First Light”</div>
+      <div class="sub">Each file becomes a part that starts with the song, like its other parts.</div>
+      <table>
+        <tr><th>FILE</th><th>PART</th><th>ROLE</th><th>LENGTH</th><th>ADD</th></tr>
+        <tr><td class="fn">Shaker.wav</td><td><span class="name">Shaker</span></td><td><span class="dd">Perc</span></td><td>3:42</td><td><span class="tog"></span></td></tr>
+        <tr><td class="fn">Pad.wav</td><td><span class="name">Pad</span></td><td><span class="dd need">Choose a role</span></td><td>3:40</td><td><span class="tog"></span></td></tr>
+        <tr class="out"><td class="fn">Click.wav</td><td><span class="name">Click</span></td><td>—</td><td>3:42</td><td><span class="tog off"></span></td></tr>
+        <tr><td colspan="5" class="fn">Click.wav looks like a click: left out, since the app makes its own. Switch it on to add it anyway.</td></tr>
+      </table>
+      <div class="foot"><span class="grow">Pad needs a role. Undo takes the new parts back.</span><span class="btn">Cancel</span><span class="btn primary" style="opacity:.45">Add 2 parts</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================================================================== #replaced -->
+<section class="frame" id="replaced">
+  <div class="top"><span class="logo"><i></i>SMART Q <small>LIVE</small></span>
+    <span class="tabs"><span>Setlists</span><span class="on">Song editor</span><span>Outputs</span><span>Setup</span></span>
+    <span class="grow"></span><span class="pillred">No audio</span><span class="btn">↶ Undo: replace Synth's audio</span><span class="btn">Snapshots</span>
+    <span class="modesw"><span class="on">EDIT</span><span>SHOW</span></span></div>
+  <div class="main">
+    <div class="songs"><h4>ALL SONGS</h4><div class="on">First Light</div><div>Low Tide</div><div>Run</div><div class="new">+ New song</div></div>
+    <div class="centre">
+      <div class="hdr"><b>First Light</b><span class="chip">100 BPM</span><span class="chip">4/4</span><span class="chip">Key –</span><span class="chip">Count-in 1 bar</span></div>
+      <div class="lanes">
+        <div class="lane ruler"><div class="nm">BARS</div><div class="tl"><span>1</span><span>3</span><span>5</span><span>7</span><span>9</span><span>11</span><span>13</span><span>15</span></div></div>
+        <div class="lane"><div class="nm">Sections</div><div class="tl"><div class="secs"><span style="background:#8f8dff;flex:2">Intro</span><span style="background:#7fb6ff;flex:2">Verse 1</span><span style="background:#ffc163;flex:2">Chorus</span><span style="background:#b8b0c0;flex:2">Outro</span></div></div></div>
+        <div class="lane part" style="--c:var(--p-keys)"><div class="nm"><span class="dot"></span>Keys</div><div class="tl"><div class="wave"></div></div></div>
+        <div class="lane part sel" style="--c:var(--p-synth)"><div class="nm"><span class="dot"></span>Synth<span class="chiplab">NEW AUDIO</span></div><div class="tl"><div class="wave" style="background:repeating-linear-gradient(90deg,var(--c) 0 3px,transparent 3px 5px)"></div></div></div>
+        <div class="lane part" style="--c:var(--p-gtr)"><div class="nm"><span class="dot"></span>Guitars</div><div class="tl"><div class="wave short"></div></div></div>
+        <div class="lane part" style="--c:var(--p-bass)"><div class="nm"><span class="dot"></span>Bass</div><div class="tl"><div class="wave"></div></div></div>
+        <div class="lane part" style="--c:var(--p-drums)"><div class="nm"><span class="dot"></span>Drums</div><div class="tl"><div class="wave"></div></div></div>
+        <div class="addlane"><b>+ Add parts</b>Drop audio files here, or click to choose them. Each one starts with the song.</div>
+      </div>
+      <div class="status"><span class="done">✓</span>Synth now plays “Synth v2.wav”. Its level, pan, effects and automation stay. <u>Undo</u></div>
+    </div>
+    <div class="side">
+      <div class="card"><h4>PART · SYNTH</h4>
+        <div class="row">Name<span class="name" style="min-width:150px">Synth</span></div>
+        <div class="row">Role<span class="dd">Synth</span></div>
+        <div class="file"><b>Synth v2.wav</b><small>Stereo · 3:49 · converted from 44.1 kHz</small></div>
+        <div class="buttons"><span class="btn">Replace audio…</span><span class="btn danger">Remove</span></div>
+        <p class="note warn">It's 7 s longer than the song's other parts: the song now ends 7 s later.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+// One frame per #hash, for the screenshots.
+const id = location.hash.slice(1);
+if (id && document.getElementById(id)) { document.body.classList.add("one"); document.getElementById(id).classList.add("shown"); }
+</script>
+</body>
+</html>
