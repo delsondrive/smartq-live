@@ -508,3 +508,28 @@ TEST_CASE("with no song open nothing is a drop target and there is no add row", 
     CHECK_FALSE(page.addRow().isVisible());
     CHECK(childrenInside(page));
 }
+
+TEST_CASE("the longer-song warning comes from the numbers, not from the words of a file's name", "[songparts]") {
+    DemoSession d; auto& s = *d.session; TempDir files;
+    ScopedLook look;
+    const auto songId = songNamed(s, "First Light");
+    const auto keysId = partNamed(s, songId, "Keys")->id;
+    const double length = s.model().song(songId)->lengthSeconds;
+    SongEditorPage page(s);
+    page.openSong(songId);
+    page.setBounds(0, 0, 1280, 698);
+    page.timeline().select({EditorSelection::Kind::Part, {}, keysId});
+
+    // A short file whose name has " It's " in it: no warning.
+    page.replaceAudio(keysId, writeSine(files.dir().getChildFile("Keys It's Over.wav"), 48000.0, 2, 2.0, 330.0, 0.3f));
+    pumpUntil([&] { return page.statusMessage().isNotEmpty(); });
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
+    REQUIRE(page.newAudioShown(keysId));
+    CHECK(page.inspector().partCard().warning().isEmpty());
+
+    // A longer one: the warning shows.
+    page.replaceAudio(keysId, writeSine(files.dir().getChildFile("Keys long.wav"), 48000.0, 2, length + 10.0, 330.0, 0.3f));
+    pumpUntil([&] { return page.statusMessage().contains("long.wav"); });
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
+    CHECK(page.inspector().partCard().warning() == "It's 10 s longer than the song's other parts: the song now ends 10 s later.");
+}

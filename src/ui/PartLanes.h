@@ -34,6 +34,7 @@ public:
 
     juce::String title() const override { return name_; }
     juce::String subtitle() const override;
+    float headerAlpha() const override { return drop_ == Drop::Dimmed ? 0.35f : 1.0f; }
     bool subtitleInMint() const override { return newAudio_ || automation_.hasPoints(); }
     juce::Colour dot() const override { return colour_; }
     int laneHeight() const override { return height; }

@@ -41,7 +41,10 @@ const model::Role* partRole(const model::BandDoc& band, const juce::String& role
     return nullptr;
 }
 
-juce::String addWords(int n) { return "Add " + juce::String(n) + (n == 1 ? " part" : " parts"); }
+juce::String addWords(int n) {
+    if (n == 0) return "Add parts";
+    return "Add " + juce::String(n) + (n == 1 ? " part" : " parts");
+}
 
 // The table's columns across a width: FILE, PART, ROLE, LENGTH and ADD, each from its x to the next one's.
 struct Columns {

@@ -10,6 +10,8 @@ namespace sqlive::model {
 
 namespace {
 
+const juce::String kUnreadable = "This file couldn't be read as audio.";
+
 void deleteAll(const std::vector<juce::File>& files) { for (const auto& f : files) f.deleteFile(); }
 
 juce::var paramsOf(std::initializer_list<std::pair<const char*, juce::var>> items) {
@@ -59,6 +61,7 @@ juce::Result commitAddedParts(const ConvertedParts& converted, const juce::Strin
                       {"channels", p.channels}, {"seconds", i < converted.seconds.size() ? converted.seconds[i] : 0.0}}),
             step);
         if (! added.ok) {
+            // Undo can't fail here: the step just added is the last command and nothing has run in between on this thread.
             if (anyAdded) { commands.undo(); commands.clearRedo(); }
             deleteAll(converted.written);
             return juce::Result::fail(added.message);
@@ -74,16 +77,20 @@ ConvertedFile convertReplacement(const juce::File& source, const juce::String& p
     formats.registerBasicFormats();
     std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(source));
     if (reader == nullptr || reader->numChannels == 0 || reader->lengthInSamples <= 0 || reader->sampleRate <= 0.0)
-        return {juce::Result::fail(source.getFileName() + " couldn't be read as audio."), {}, 0, 0.0, {}};
+        return {juce::Result::fail(kUnreadable), {}, 0, 0.0, {}};
     if (reader->numChannels > 2)
-        return {juce::Result::fail("This file has " + juce::String((int) reader->numChannels) + " channels; a part can be mono or stereo."), {}, 0, 0.0, {}};
+        return {juce::Result::fail(tooManyChannelsSentence((int) reader->numChannels)), {}, 0, 0.0, {}};
     const int channels = (int) reader->numChannels;
     const double seconds = (double) reader->lengthInSamples / reader->sampleRate;
     reader.reset();
 
     const auto target = uniqueChild(songFolder.getChildFile("audio"), safeFileName(partName), ".wav");
     const auto converted = convertToBandWav(source, target, rate, keepGoing);
-    if (converted.failed()) return {converted, {}, 0, 0.0, {}};
+    if (converted.failed()) {
+        // The conversion reads the file again: one that has gone unreadable since says the same sentence.
+        return {converted.getErrorMessage().endsWith("couldn't be read as audio.") ? juce::Result::fail(kUnreadable) : converted,
+                {}, 0, 0.0, {}};
+    }
     return {juce::Result::ok(), "audio/" + target.getFileName(), channels, seconds, target};
 }
 

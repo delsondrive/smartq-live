@@ -18,6 +18,7 @@
 #include "ui/Format.h"
 #include "ui/MarkerInspector.h"
 #include "ui/MidiLane.h"
+#include "ui/PartLanes.h"
 #include "ui/Helpers.h"
 #include "ui/SongEditorPage.h"
 #include "ui/Theme.h"
@@ -447,4 +448,28 @@ TEST_CASE("the inspector's buttons stay on one row, and a removed device's chang
     s.commands().run("device.remove", params({{"deviceId", g1}}));
     CHECK(makeMarkerInspectorState(s, song, {EditorSelection::Kind::Marker, g1, id, -1}).sendNowTooltip
           == "This device was removed from the band.");
+}
+
+TEST_CASE("only a part's dimmed track has its header drawn see-through; a MIDI lane's header is not dimmed twice", "[midilane]") {
+    DemoSession d; auto& s = *d.session; auto song = d.setlist().entries[0].songId;
+    s.commands().run("device.add", params({{"name", "Guitar 1"}}));
+    sqlive::test::ScopedLook look;
+    ui::SongEditorPage page(s);  page.openSong(song);
+    snapshot(page, 1280, 698);
+    auto& timeline = page.timeline();
+    bool sawMidi = false, sawPart = false;
+    for (const auto& lane : timeline.lanes()) {
+        if (dynamic_cast<ui::MidiLane*>(lane.get()) != nullptr) {
+            sawMidi = true;
+            CHECK(lane->headerAlpha() == 1.0f);                    // however far the lane itself is dimmed (no port here)
+        }
+        if (auto* part = dynamic_cast<ui::PartLane*>(lane.get())) {
+            sawPart = true;
+            CHECK(part->headerAlpha() == 1.0f);
+            part->setDrop(ui::PartLane::Drop::Dimmed);
+            CHECK(part->headerAlpha() == Catch::Approx(0.35f));
+            part->setDrop(ui::PartLane::Drop::None);
+        }
+    }
+    CHECK(sawMidi);  CHECK(sawPart);
 }

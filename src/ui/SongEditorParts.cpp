@@ -18,7 +18,6 @@ namespace sqlive::ui {
 namespace {
 
 const juce::String kAudioFiles = "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg;*.opus";
-const juce::String kLonger = "It's ";                             // how the Replacing window's sentence says the song grew
 
 const model::PartDoc* findPart(const app::Session& session, const juce::String& songId, const juce::String& partId) {
     const auto* song = session.model().song(songId);
@@ -51,13 +50,13 @@ void SongEditorPage::replaceAudio(const juce::String& partId, const juce::File& 
     if (!editable() || partsWindow_ != nullptr || findPart(session_, songId_, partId) == nullptr) return;
     auto dialog = std::make_unique<ReplaceAudioDialog>(session_, songId_, partId, file);
     const auto safe = juce::Component::SafePointer<SongEditorPage>(this);
-    dialog->onDone = [safe, songId = songId_, partId](bool ok, juce::String sentence) {
+    dialog->onDone = [safe, songId = songId_, partId](bool ok, juce::String sentence, double longerBySeconds) {
         if (safe == nullptr) return;
         safe->closePartsWindow();
         if (ok && songId == safe->songId_)
             if (const auto* part = findPart(safe->session_, songId, partId)) {
-                const auto longer = sentence.fromFirstOccurrenceOf(" " + kLonger, false, false);
-                safe->newAudio_[partId] = {part->file, longer.isNotEmpty() ? kLonger + longer : juce::String()};
+                const int longer = static_cast<int>(longerBySeconds);
+                safe->newAudio_[partId] = {part->file, longer >= 1 ? ReplaceAudioDialog::longerSentence(longer) : juce::String()};
             }
         safe->setStatus(sentence, ok, ok);
         safe->refresh(true);

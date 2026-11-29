@@ -51,12 +51,14 @@ TEST_CASE("replacing a part's audio converts on a thread, then swaps the file as
     ReplaceAudioDialog dialog(s, songId, partId, source);
     bool done = false, ok = false;
     juce::String sentence;
-    dialog.onDone = [&](bool o, juce::String text) { done = true; ok = o; sentence = text; };
+    double longer = -1.0;
+    dialog.onDone = [&](bool o, juce::String text, double by) { done = true; ok = o; sentence = text; longer = by; };
     pumpUntil([&] { return done; });
     REQUIRE(done);
     CHECK(ok);
     CHECK(sentence.startsWith(juce::String::fromUTF8("Keys now plays \xe2\x80\x9c" "Keys v2.wav\xe2\x80\x9d. Its level, pan, effects and automation stay.")));
     CHECK(sentence.contains("It's 10 s longer than the song's other parts: the song now ends 10 s later."));
+    CHECK(longer == 10.0);
     const auto* now = partNamed(s, songId, "Keys");
     REQUIRE(now != nullptr);
     CHECK(now->file != oldFile);
@@ -73,7 +75,7 @@ TEST_CASE("a replacement that isn't longer says nothing about the song's length"
     ReplaceAudioDialog dialog(s, songId, partId, source);
     bool done = false, ok = false;
     juce::String sentence;
-    dialog.onDone = [&](bool o, juce::String text) { done = true; ok = o; sentence = text; };
+    dialog.onDone = [&](bool o, juce::String text, double) { done = true; ok = o; sentence = text; };
     pumpUntil([&] { return done; });
     REQUIRE(done);
     CHECK(ok);
@@ -91,7 +93,7 @@ TEST_CASE("cancelling a replacement writes nothing and leaves the part as it was
     ReplaceAudioDialog dialog(s, songId, partId, source);
     bool cancelled = false, done = false;
     dialog.onCancelled = [&] { cancelled = true; };
-    dialog.onDone = [&](bool, juce::String) { done = true; };
+    dialog.onDone = [&](bool, juce::String, double) { done = true; };
     dialog.cancel();
     CHECK(cancelled);
     juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
@@ -123,7 +125,7 @@ TEST_CASE("a source that can't be read is refused with a sentence", "[replaceaud
     ReplaceAudioDialog dialog(s, songId, partId, bad);
     bool done = false, ok = true;
     juce::String sentence;
-    dialog.onDone = [&](bool o, juce::String text) { done = true; ok = o; sentence = text; };
+    dialog.onDone = [&](bool o, juce::String text, double) { done = true; ok = o; sentence = text; };
     pumpUntil([&] { return done; });
     REQUIRE(done);
     CHECK_FALSE(ok);
@@ -145,7 +147,7 @@ TEST_CASE("in Show mode the replacing window converts nothing", "[replaceaudio]"
     ReplaceAudioDialog dialog(s, songId, partId, source);
     bool done = false, ok = true;
     juce::String sentence;
-    dialog.onDone = [&](bool o, juce::String text) { done = true; ok = o; sentence = text; };   // set after it was made
+    dialog.onDone = [&](bool o, juce::String text, double) { done = true; ok = o; sentence = text; };   // set after it was made
     pumpUntil([&] { return done; });
     REQUIRE(done);
     CHECK_FALSE(ok);
@@ -164,7 +166,7 @@ TEST_CASE("a replacement whose part was removed meanwhile is deleted and says so
     REQUIRE(s.commands().run("part.remove", model::jsonObject({{"songId", songId}, {"partId", partId}})).ok);
     bool done = false, ok = true;
     juce::String sentence;
-    dialog.onDone = [&](bool o, juce::String text) { done = true; ok = o; sentence = text; };
+    dialog.onDone = [&](bool o, juce::String text, double) { done = true; ok = o; sentence = text; };
     pumpUntil([&] { return done; });
     REQUIRE(done);
     CHECK_FALSE(ok);
@@ -184,7 +186,7 @@ TEST_CASE("a replacement whose song was removed meanwhile leaves no file behind"
     REQUIRE(s.commands().run("song.remove", model::jsonObject({{"songId", songId}})).ok);
     bool done = false, ok = true;
     juce::String sentence;
-    dialog.onDone = [&](bool o, juce::String text) { done = true; ok = o; sentence = text; };
+    dialog.onDone = [&](bool o, juce::String text, double) { done = true; ok = o; sentence = text; };
     pumpUntil([&] { return done; });
     REQUIRE(done);
     CHECK_FALSE(ok);

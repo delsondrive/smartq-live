@@ -105,7 +105,7 @@ void ReplaceAudioDialog::handleAsyncUpdate() {
     if (worker_ == nullptr) {
         if (refusal_.isEmpty()) return;
         const auto why = std::exchange(refusal_, juce::String());
-        if (onDone) onDone(false, why);
+        if (onDone) onDone(false, why, 0.0);
         return;
     }
     if (done_) {
@@ -120,10 +120,11 @@ void ReplaceAudioDialog::finish() {
     worker_->waitForThreadToExit(-1);                             // it has set done_ and is returning
     const auto converted = std::move(worker_->result);
     worker_.reset();
-    const auto say = [this](bool ok, const juce::String& sentence) { if (onDone) onDone(ok, sentence); };
-    if (converted.result.failed()) {                              // it deleted what it wrote
-        const auto message = converted.result.getErrorMessage();
-        say(false, message.endsWith("couldn't be read as audio.") ? juce::String("This file couldn't be read as audio.") : message);
+    const auto say = [this](bool ok, const juce::String& sentence, double longer = 0.0) {
+        if (onDone) onDone(ok, sentence, longer);
+    };
+    if (converted.result.failed()) {                              // it deleted what it wrote; the sentence is already final
+        say(false, converted.result.getErrorMessage());
         return;
     }
     // The length it would grow the song by, compared before the commit moves it.
@@ -137,10 +138,13 @@ void ReplaceAudioDialog::finish() {
     auto sentence = partName_ + " now plays " + kOpenQuote + source_.getFileName() + kCloseQuote
                     + ". Its level, pan, effects and automation stay.";
     const int longer = static_cast<int>(std::lround(grows));
-    if (longer >= 1)
-        sentence << " It's " << juce::String(longer) << " s longer than the song's other parts: the song now ends "
-                 << juce::String(longer) << " s later.";
-    say(true, sentence);
+    if (longer >= 1) sentence << " " << longerSentence(longer);
+    say(true, sentence, longer >= 1 ? static_cast<double>(longer) : 0.0);
+}
+
+juce::String ReplaceAudioDialog::longerSentence(int seconds) {
+    const auto n = juce::String(seconds);
+    return "It's " + n + " s longer than the song's other parts: the song now ends " + n + " s later.";
 }
 
 void ReplaceAudioDialog::resized() {

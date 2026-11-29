@@ -160,8 +160,9 @@ public:
                 g.setColour(theme::mint.withAlpha(0.04f));
                 g.fillRect(row.withTrimmedLeft(headerWidth));
             }
-            // A lane drawn see-through (a part's track dimmed while files are held) has its header drawn the same.
-            const float alpha = lane->getAlpha();
+            // Only a part's track dimmed while files are held has its header drawn see-through: any other lane's header is as
+            // it always was (a disconnected MIDI lane dims its own words, and must not be dimmed twice).
+            const float alpha = lane->headerAlpha();
             if (alpha < 1.0f) g.beginTransparencyLayer(alpha);
             paintHeader(g, row.withWidth(std::min(headerWidth, getWidth())), *lane, selected);
             if (alpha < 1.0f) g.endTransparencyLayer();

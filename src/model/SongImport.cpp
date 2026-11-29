@@ -99,6 +99,10 @@ juce::Result writeConverted(juce::AudioFormatReader& reader, const juce::File& p
 
 bool hasAudioExtension(const juce::File& f) { return f.hasFileExtension(".wav;.aif;.aiff;.flac;.mp3;.ogg;.opus"); }
 
+juce::String tooManyChannelsSentence(int channels) {
+    return "This file has " + juce::String(channels) + " channels; a part can be mono or stereo.";
+}
+
 juce::String guessRoleId(const juce::String& fileStem, const BandDoc& band) {
     const auto words = wordsOf(fileStem);
     for (const auto& w : words)
@@ -145,7 +149,7 @@ ImportPlan inspectFiles(const juce::Array<juce::File>& dropped, const BandDoc& b
         std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(f));
         if (reader != nullptr && reader->numChannels > 0 && reader->lengthInSamples > 0 && reader->sampleRate > 0.0) {
             if ((int) reader->numChannels > 2) {
-                item.problem = "This file has " + juce::String((int) reader->numChannels) + " channels; a part can be mono or stereo.";
+                item.problem = tooManyChannelsSentence((int) reader->numChannels);
                 item.leaveOut = true;
             }
             item.channels = (int) reader->numChannels;

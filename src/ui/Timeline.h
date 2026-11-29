@@ -51,6 +51,7 @@ public:
     virtual juce::String subtitle() const { return {}; }
     virtual juce::Colour dot() const { return {}; }               // transparent = no dot
     virtual bool dimmed() const { return false; }                 // its header's dot and words drawn at 55%
+    virtual float headerAlpha() const { return 1.0f; }            // its header drawn see-through as a whole (a part's, dimmed by a drag)
     virtual bool subtitleInMint() const { return false; }         // the subtitle is "automation": drawn in mint, not dim
     virtual int laneHeight() const = 0;
     virtual bool removeSelected() { return false; }               // Delete: removes this lane's selected item, if it has it

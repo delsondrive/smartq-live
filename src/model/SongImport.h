@@ -17,6 +17,9 @@ struct ImportPlan { juce::String title; std::vector<ImportFile> files; juce::Fil
 
 // The Part role a file's name suggests, matching whole words; "" when unsure.
 juce::String guessRoleId(const juce::String& fileStem, const BandDoc&);
+
+// The sentence for a file of more than two channels (shared by the song import and the part pipeline).
+juce::String tooManyChannelsSentence(int channels);
 // Whether a file's name has the word click, clk, metronome, guide or cue in it.
 bool looksLikeAClick(const juce::String& fileStem);
 // Whether the file's name ends as the audio files inspectFiles reads do (.wav .aif .aiff .flac .mp3 .ogg .opus).

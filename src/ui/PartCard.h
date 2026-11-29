@@ -40,6 +40,7 @@ public:
     const PartCardState& state() const { return state_; }
     const juce::String& partId() const { return partId_; }
     int idealHeight() const;
+    const juce::String& warning() const { return warning_; }     // for tests
     void setWarning(const juce::String&);                         // "" for the usual dim note
     // What the page last found on disk (missingParts): when it differs from what the card read, the header is read again.
     void setMissing(bool);

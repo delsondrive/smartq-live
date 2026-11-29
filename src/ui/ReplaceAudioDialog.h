@@ -27,8 +27,10 @@ public:
 
     // done: the status line's sentence ("Synth now plays “Synth v2.wav”. Its level, pan, effects and automation stay." plus,
     // when longer, " It's 7 s longer than the song's other parts: the song now ends 7 s later."), or why it couldn't; ok says
-    // which. Last thing it does: it may close the window. Always called later than the constructor.
-    std::function<void(bool ok, juce::String sentence)> onDone;
+    // which. longerBySeconds: the whole seconds the song grew by (0 when it didn't), reported apart from the sentence so no one
+    // has to read the number out of the words. Last thing it does: it may close the window. Always called later than the constructor.
+    std::function<void(bool ok, juce::String sentence, double longerBySeconds)> onDone;
+    static juce::String longerSentence(int seconds);              // "It's 7 s longer than the song's other parts: …"
     std::function<void()> onCancelled;
 
     void paint(juce::Graphics&) override;
