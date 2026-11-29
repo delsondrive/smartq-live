@@ -28,6 +28,15 @@ ImportPlan inspectFiles(const juce::Array<juce::File>& dropped, const BandDoc&);
 juce::Result convertToBandWav(const juce::File& source, const juce::File& target, double targetRate,
                               const std::function<bool(double progress)>& keepGoing);
 
+// The files of a plan that are kept (not left out, no problem), in order.
+std::vector<const ImportFile*> keptFiles(const ImportPlan&);
+// Converts each of `kept` into audioDir (named uniqueChild(audioDir, safeFileName(partName), ".wav")) at `rate`; progress
+// runs 0..1 across all of them, each file's share being its length. After each file is written, onConverted(file, target)
+// is called. Stops at the first failure or cancel and returns it; what was written is the caller's to delete.
+juce::Result convertKeptFiles(const std::vector<const ImportFile*>& kept, const juce::File& audioDir, double rate,
+                              const std::function<bool(double progress)>& keepGoing,
+                              const std::function<void(const ImportFile&, const juce::File& target)>& onConverted);
+
 // An import is three steps, so the slow one can run on a background thread:
 //   1. BandFolder::reserveSongFolder(title), on the message thread, picks the folder;
 //   2. convertSongFiles, on any thread, writes the audio into it;

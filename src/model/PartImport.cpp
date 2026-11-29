@@ -28,26 +28,14 @@ ConvertedParts convertPartFiles(const ImportPlan& plan, const juce::File& songFo
         deleteAll(out.written);
         return ConvertedParts{why, {}, {}, {}};
     };
-    std::vector<const ImportFile*> kept;
-    double totalSeconds = 0.0;
-    for (const auto& f : plan.files)
-        if (! f.leaveOut && f.problem.isEmpty()) { kept.push_back(&f); totalSeconds += f.seconds; }
+    const auto kept = keptFiles(plan);
     if (kept.empty()) return giveUp(juce::Result::fail("There is nothing to add."));
 
     const auto audioDir = songFolder.getChildFile("audio");
     if (! audioDir.createDirectory()) return giveUp(juce::Result::fail("Couldn't make the song's audio folder."));
 
-    double secondsDone = 0.0;
-    for (size_t i = 0; i < kept.size(); ++i) {
-        const auto& f = *kept[i];
-        const double before = totalSeconds > 0.0 ? secondsDone / totalSeconds : (double) i / (double) kept.size();
-        const double share = totalSeconds > 0.0 ? f.seconds / totalSeconds : 1.0 / (double) kept.size();
-        const auto target = uniqueChild(audioDir, safeFileName(f.partName), ".wav");
-        const auto converted = convertToBandWav(f.file, target, rate, [&](double p) { return keepGoing(before + p * share); });
-        if (converted.failed()) return giveUp(converted);
+    const auto converted = convertKeptFiles(kept, audioDir, rate, keepGoing, [&](const ImportFile& f, const juce::File& target) {
         out.written.push_back(target);
-        secondsDone += f.seconds;
-
         PartDoc part;
         part.name = f.partName;
         part.roleId = f.roleId;
@@ -55,7 +43,8 @@ ConvertedParts convertPartFiles(const ImportPlan& plan, const juce::File& songFo
         part.channels = f.channels;
         out.parts.push_back(part);
         out.seconds.push_back(f.seconds);
-    }
+    });
+    if (converted.failed()) return giveUp(converted);
     return out;
 }
 

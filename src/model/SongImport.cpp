@@ -197,6 +197,33 @@ juce::String importTitle(const ImportPlan& plan) {
     return plan.title.trim().isNotEmpty() ? plan.title.trim() : juce::String("Untitled");
 }
 
+std::vector<const ImportFile*> keptFiles(const ImportPlan& plan) {
+    std::vector<const ImportFile*> kept;
+    for (const auto& f : plan.files)
+        if (! f.leaveOut && f.problem.isEmpty()) kept.push_back(&f);
+    return kept;
+}
+
+juce::Result convertKeptFiles(const std::vector<const ImportFile*>& kept, const juce::File& audioDir, double rate,
+                              const std::function<bool(double progress)>& keepGoing,
+                              const std::function<void(const ImportFile&, const juce::File& target)>& onConverted) {
+    double totalSeconds = 0.0;
+    for (const auto* f : kept) totalSeconds += f->seconds;
+    double secondsDone = 0.0;
+    for (size_t i = 0; i < kept.size(); ++i) {
+        const auto& f = *kept[i];
+        // Each file's share of the progress is its length, or an equal share when no lengths are known.
+        const double before = totalSeconds > 0.0 ? secondsDone / totalSeconds : (double) i / (double) kept.size();
+        const double share = totalSeconds > 0.0 ? f.seconds / totalSeconds : 1.0 / (double) kept.size();
+        const auto target = uniqueChild(audioDir, safeFileName(f.partName), ".wav");
+        auto converted = convertToBandWav(f.file, target, rate, [&](double p) { return keepGoing(before + p * share); });
+        if (converted.failed()) return converted;
+        secondsDone += f.seconds;
+        onConverted(f, target);
+    }
+    return juce::Result::ok();
+}
+
 ConvertedSong convertSongFiles(const ImportPlan& plan, const juce::File& dir, double rate,
                                const std::function<bool(double progress)>& keepGoing) {
     const auto fail = [](const juce::String& why) { return ConvertedSong{juce::Result::fail(why), {}, {}}; };
@@ -209,13 +236,7 @@ ConvertedSong convertSongFiles(const ImportPlan& plan, const juce::File& dir, do
         return ConvertedSong{why, {}, {}};
     };
 
-    std::vector<const ImportFile*> kept;
-    double totalSeconds = 0.0;
-    for (const auto& f : plan.files)
-        if (! f.leaveOut && f.problem.isEmpty()) {
-            kept.push_back(&f);
-            totalSeconds += f.seconds;
-        }
+    const auto kept = keptFiles(plan);
     if (kept.empty()) return giveUp(juce::Result::fail("There is nothing to import."));
 
     SongDoc song;
@@ -228,17 +249,7 @@ ConvertedSong convertSongFiles(const ImportPlan& plan, const juce::File& dir, do
     const auto audioDir = dir.getChildFile("audio");
     if (! audioDir.createDirectory()) return giveUp(juce::Result::fail("Couldn't make the song's audio folder."));
 
-    double secondsDone = 0.0;
-    for (size_t i = 0; i < kept.size(); ++i) {
-        const auto& f = *kept[i];
-        // Each file's share of the progress is its length, or an equal share when no lengths are known.
-        const double before = totalSeconds > 0.0 ? secondsDone / totalSeconds : (double) i / (double) kept.size();
-        const double share = totalSeconds > 0.0 ? f.seconds / totalSeconds : 1.0 / (double) kept.size();
-        const auto target = uniqueChild(audioDir, safeFileName(f.partName), ".wav");
-        auto converted = convertToBandWav(f.file, target, rate, [&](double p) { return keepGoing(before + p * share); });
-        if (converted.failed()) return giveUp(converted);
-        secondsDone += f.seconds;
-
+    const auto converted = convertKeptFiles(kept, audioDir, rate, keepGoing, [&](const ImportFile& f, const juce::File& target) {
         PartDoc part;
         part.id = newId();
         part.name = f.partName;
@@ -247,7 +258,8 @@ ConvertedSong convertSongFiles(const ImportPlan& plan, const juce::File& dir, do
         part.channels = f.channels;
         song.parts.push_back(part);
         song.lengthSeconds = std::max(song.lengthSeconds, f.seconds);
-    }
+    });
+    if (converted.failed()) return giveUp(converted);
     return {juce::Result::ok(), std::move(song), dir, plan.midiFile};
 }
 

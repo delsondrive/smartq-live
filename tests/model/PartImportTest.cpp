@@ -66,8 +66,8 @@ TEST_CASE("added parts are converted into the song's audio folder and added as o
 TEST_CASE("a cancelled or failing add leaves nothing behind", "[import][parts]") {
     Rig r; const int files = r.audioFiles();
     auto plan = r.planOf({"Pad.wav", "Bell.wav"});
-    int calls = 0;
-    auto stopped = convertPartFiles(plan, r.songDir, r.rate(), [&](double p) { ++calls; return p < 0.6; });
+
+    auto stopped = convertPartFiles(plan, r.songDir, r.rate(), [&](double p) { return p < 0.6; });
     CHECK(stopped.result.failed());
     CHECK(r.audioFiles() == files);
 
@@ -134,4 +134,13 @@ TEST_CASE("MIDI files are left out of an Add parts plan, with a note", "[import]
     juce::String none;
     inspectPartFiles({dir.getChildFile("Pad.wav")}, r.model.band(), none);
     CHECK(none.isEmpty());
+}
+
+TEST_CASE("a cancelled replacement leaves nothing in the audio folder", "[import][parts]") {
+    Rig r; const int files = r.audioFiles();
+    auto src = writeSine(r.t.dir().getChildFile("new.wav"), 48000.0, 1, 1.0, 330.0, 0.5f);
+    auto conv = convertReplacement(src, "Keys", r.songDir, r.rate(), [](double) { return false; });
+    CHECK(conv.result.failed());
+    CHECK(r.audioFiles() == files);
+    CHECK(r.songDir.getChildFile("audio").getNumberOfChildFiles(juce::File::findFiles, "*.part") == 0);
 }
