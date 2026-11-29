@@ -143,6 +143,10 @@ ImportPlan inspectFiles(const juce::Array<juce::File>& dropped, const BandDoc& b
         item.file = f;
         std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(f));
         if (reader != nullptr && reader->numChannels > 0 && reader->lengthInSamples > 0 && reader->sampleRate > 0.0) {
+            if ((int) reader->numChannels > 2) {
+                item.problem = "This file has " + juce::String((int) reader->numChannels) + " channels; a part can be mono or stereo.";
+                item.leaveOut = true;
+            }
             item.channels = (int) reader->numChannels;
             item.sampleRate = reader->sampleRate;
             item.seconds = (double) reader->lengthInSamples / reader->sampleRate;

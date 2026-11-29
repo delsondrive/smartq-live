@@ -183,3 +183,21 @@ TEST_CASE("lowering the rate filters out what the new rate can't hold", "[import
     float peak = 0; for (size_t i = 4800; i < audio[0].size() - 4800; ++i) peak = std::max(peak, std::abs(audio[0][i]));
     CHECK(peak <= 0.5f * 0.001f);                                   // at least 60 dB down, not folded back to 18 kHz
 }
+
+TEST_CASE("a file with more than two channels is left out of an import, and says why", "[import]") {
+    sqlive::test::TempDir t; BandDoc band; band.roles = defaultRoles();
+    auto dir = t.dir().getChildFile("Surround");
+    writeSine(dir.getChildFile("Keys.wav"), 48000.0, 2, 0.5, 440.0, 0.5f);
+    writeSine(dir.getChildFile("Wide.wav"), 48000.0, 6, 0.5, 220.0, 0.5f);
+    auto plan = inspectFiles({dir}, band);
+    REQUIRE(plan.files.size() == 2);                                // sorted by name: Keys, Wide
+    CHECK(plan.files[0].problem.isEmpty());  CHECK_FALSE(plan.files[0].leaveOut);
+    CHECK(plan.files[1].problem == "This file has 6 channels; a part can be mono or stereo.");
+    CHECK(plan.files[1].leaveOut);
+    auto songDir = t.dir().getChildFile("Song");
+    auto converted = convertSongFiles(plan, songDir, 48000.0, [](double) { return true; });
+    REQUIRE(converted.result.wasOk());
+    REQUIRE(converted.song.parts.size() == 1);
+    CHECK(converted.song.parts[0].name == "Keys");
+    CHECK(songDir.getChildFile("audio").getNumberOfChildFiles(juce::File::findFiles) == 1);
+}

@@ -75,6 +75,8 @@ ConvertedFile convertReplacement(const juce::File& source, const juce::String& p
     std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(source));
     if (reader == nullptr || reader->numChannels == 0 || reader->lengthInSamples <= 0 || reader->sampleRate <= 0.0)
         return {juce::Result::fail(source.getFileName() + " couldn't be read as audio."), {}, 0, 0.0, {}};
+    if (reader->numChannels > 2)
+        return {juce::Result::fail("This file has " + juce::String((int) reader->numChannels) + " channels; a part can be mono or stereo."), {}, 0, 0.0, {}};
     const int channels = (int) reader->numChannels;
     const double seconds = (double) reader->lengthInSamples / reader->sampleRate;
     reader.reset();

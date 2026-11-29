@@ -144,3 +144,13 @@ TEST_CASE("a cancelled replacement leaves nothing in the audio folder", "[import
     CHECK(r.audioFiles() == files);
     CHECK(r.songDir.getChildFile("audio").getNumberOfChildFiles(juce::File::findFiles, "*.part") == 0);
 }
+
+TEST_CASE("a replacement with more than two channels changes nothing", "[import][parts]") {
+    Rig r; const int files = r.audioFiles();
+    auto src = writeSine(r.t.dir().getChildFile("quad.wav"), 48000.0, 4, 1.0, 330.0, 0.5f);
+    auto conv = convertReplacement(src, "Keys", r.songDir, r.rate(), yes);
+    CHECK(conv.result.failed());
+    CHECK(conv.result.getErrorMessage() == "This file has 4 channels; a part can be mono or stereo.");
+    CHECK(r.audioFiles() == files);
+    CHECK(r.songDir.getChildFile("audio").getNumberOfChildFiles(juce::File::findFiles, "*.part") == 0);
+}
