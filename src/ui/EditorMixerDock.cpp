@@ -126,7 +126,7 @@ int EditorMixerDock::minimumTracksHeight() { return BarRuler::height + 2 * PartL
 int EditorMixerDock::minimumPanelHeight() const { return mixer_.minimumHeight() + kDockTop + kDockFoot; }
 
 int EditorMixerDock::maximumPanelHeight() const {
-    return std::max(minimumPanelHeight(), room_ - splitterHeight - minimumTracksHeight());
+    return std::max(minimumPanelHeight(), room_ - splitterHeight - minimumTracksHeight() - reserve_);
 }
 
 int EditorMixerDock::clampPanel(int height) const { return juce::jlimit(minimumPanelHeight(), maximumPanelHeight(), height); }
@@ -137,8 +137,11 @@ int EditorMixerDock::heightFor(int room) {
     // Never sized by hand: 440 px or half the room, but tall enough for the strips' Effects box at least as its slim line
     // when the room allows it (clampPanel: the tracks keep their ruler and two lanes).
     const int effects = mixer_.minimumHeightWithEffects() + kDockTop + kDockFoot;
-    const int wanted = chosen_ > 0 ? chosen_ : std::max(std::min(defaultPanelHeight, (room_ - splitterHeight) / 2), effects);
-    return splitterHeight + clampPanel(wanted);
+    if (chosen_ > 0) return splitterHeight + clampPanel(chosen_);
+    // Never sized by hand, the slim line wins over the page's reserve (at the smallest window the tracks give it up).
+    const int wanted = std::max(std::min(defaultPanelHeight, (room_ - splitterHeight) / 2), effects);
+    const int most = std::max(minimumPanelHeight(), room_ - splitterHeight - minimumTracksHeight());
+    return splitterHeight + juce::jlimit(minimumPanelHeight(), most, wanted);
 }
 
 int EditorMixerDock::panelHeight() const { return folded_ ? 0 : std::max(0, getHeight() - splitterHeight); }

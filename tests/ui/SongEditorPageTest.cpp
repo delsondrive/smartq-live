@@ -296,10 +296,10 @@ TEST_CASE("the song editor dims the click before the count-in when the click is 
     auto image = snapshot(page, 1280, 698);
     CHECK(page.arrangementRow().getBounds() == juce::Rectangle<int>(200, 47, 1280 - 200 - 290, 34));   // one row of tools
     // The Click row is under the 47 px bar, the 34 px arrangement row, the 26 px ruler, the 28 px Tempo and Sections lanes,
-    // the 24 px Cues lane, three 44 px parts and the 56 px "+ Add parts" row: 375 to 411.
+    // the 24 px Cues lane and three 44 px parts: 319 to 355.
     const auto tickAt = [&](double seconds) {
         const int x = 350 + juce::roundToInt((seconds + 4.8) * 640.0 / 38.4);
-        return image.getClippedImage({x, 385, 1, 16});
+        return image.getClippedImage({x, 329, 1, 16});
     };
     CHECK_FALSE(hasColour(tickAt(-4.2), theme::ember));          // before the count-in, the click is off: dimmed
     CHECK(hasColour(tickAt(-1.8), theme::ember));                 // in the count-in, which always clicks

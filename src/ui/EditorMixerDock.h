@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 
@@ -54,6 +55,10 @@ public:
     int panelHeight() const;                                      // as laid out; 0 folded
     int minimumPanelHeight() const;                               // a whole strip, a 120 px fader
     int maximumPanelHeight() const;                               // in the room last given: the tracks keep two lanes
+    // Room the page keeps between the tracks and the dock (the "+ Add parts" row at its smallest): a panel sized by hand
+    // leaves it, as it leaves the tracks their two lanes (maximumPanelHeight). One never sized by hand keeps its slim
+    // Effects line first, so at the smallest window the tracks give the reserve up.
+    void setReserve(int height) { reserve_ = std::max(0, height); }
     static int minimumTracksHeight();                             // the ruler and two part lanes
 
     std::function<void()> onLayoutChanged;                        // a drag or a fold: the page lays out again
@@ -86,6 +91,7 @@ private:
     bool folded_ = false;
     int chosen_ = 0;                                              // the height chosen by hand; 0 none (the default)
     int room_ = 0;                                                // the room last given (heightFor)
+    int reserve_ = 0;                                             // setReserve
     bool fromMixer_ = false;                                      // following the mixer's own choice: the tracks' echo is ignored
 };
 

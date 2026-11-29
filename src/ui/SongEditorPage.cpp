@@ -325,6 +325,9 @@ SongEditorPage::SongEditorPage(app::Session& session)
     dock_.onLayoutChanged = [this] { resized(); };
     dock_.onKeysChanged = [this] { repaint(footer_); };           // the mixer's key hints, or the tracks'
     addChildComponent(dock_);
+    addRow_ = std::make_unique<AddPartsRow>();                    // under the tracks, above the mixer
+    addRow_->onClick = [this] { chooseFilesToAdd(); };
+    addChildComponent(*addRow_);
     arrangementRow_.onPlayAsArranged = [this] { playAsArranged(); };
     arrangementRow_.onArrangementShown = [this] { timeline_.refresh(); };   // the Cues lane names what follows in it
     addChildComponent(arrangementRow_);
@@ -490,7 +493,6 @@ void SongEditorPage::buildLanes() {
             partLanes_[i]->setMissing(state_.parts[i].missing);
             partLanes_[i]->setNewAudio(newAudioShown(state_.parts[i].partId));
         }
-        updateAddRow();
         return;
     }
     if (songId_ != laneSong_) timeline_.setSong(songId_);
@@ -500,8 +502,6 @@ void SongEditorPage::buildLanes() {
     inspector_.forgetTempoLane();                                 // before the lane its TEMPO card points at goes
     tempoLane_ = nullptr;
     partLanes_.clear();
-    addRow_ = nullptr;
-    dropShown_ = DropTarget::None;
     std::vector<std::unique_ptr<Lane>> lanes;
     if (songId_.isNotEmpty()) {
         auto tempo = std::make_unique<TempoLane>(session_, songId_);
@@ -519,14 +519,9 @@ void SongEditorPage::buildLanes() {
             partLanes_.push_back(lane.get());
             lanes.push_back(std::move(lane));
         }
-        auto row = std::make_unique<AddPartsLane>();              // under the last part's track
-        row->onClick = [this] { chooseFilesToAdd(); };
-        addRow_ = row.get();
-        lanes.push_back(std::move(row));
         lanes.push_back(std::make_unique<ClickLane>(session_, songId_));
     }
     timeline_.setLanes(std::move(lanes));
-    updateAddRow();
 }
 
 void SongEditorPage::showInspector() {
@@ -552,6 +547,7 @@ void SongEditorPage::updateControls() {
     for (auto& chip : chips_) chip->setVisible(open);
     emptyNew_.setVisible(!open);
     emptyNew_.setEnabled(session_.mode() == app::Mode::Edit);
+    addRow_->setVisible(open && edit);                            // nothing can be added in Show mode
     if (!open) {
         bpmEditor_.setVisible(false);
         return;
@@ -617,7 +613,17 @@ void SongEditorPage::resized() {
     bar_ = edit.removeFromTop(kBarHeight + (twoRows ? kToolsRow : 0));
     arrangementRow_.setBounds(edit.removeFromTop(ArrangementRow::height));
     footer_ = edit.removeFromBottom(kFooterHeight);
-    dock_.setBounds(edit.removeFromBottom(dock_.heightFor(edit.getHeight())));   // the mixer under the tracks, within its limits
+    // The mixer under the tracks, within its limits, and "+ Add parts" between them, always in sight (Edit mode): 56 px, or
+    // down to its one-line 24 px when the tracks would otherwise keep less than their ruler and two lanes (the mixer dragged
+    // tall, whose limit leaves those 24 px; or the smallest window, where the mixer's slim Effects line comes first and the
+    // tracks give the 24 px up).
+    const bool withRow = addRow_->isVisible();
+    dock_.setReserve(withRow ? AddPartsRow::compactHeight : 0);
+    dock_.setBounds(edit.removeFromBottom(dock_.heightFor(edit.getHeight())));
+    const int tracksSpare = edit.getHeight() - EditorMixerDock::minimumTracksHeight();
+    const int addRowHeight =
+        withRow ? std::min(edit.getHeight(), std::max(AddPartsRow::compactHeight, std::min(AddPartsRow::height, tracksSpare))) : 0;
+    addRow_->setBounds(edit.removeFromBottom(addRowHeight));
     timeline_.setBounds(edit);
 
     auto bar = bar_.withTrimmedBottom(1).reduced(kBarPadX, 0);

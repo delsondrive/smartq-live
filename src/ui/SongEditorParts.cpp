@@ -122,13 +122,6 @@ AddPartsDialog* SongEditorPage::addPartsDialog() const {
 
 // ---- Files dropped on the tracks ---------------------------------------------------------------------------------------
 
-void SongEditorPage::updateAddRow() {
-    if (addRow_ == nullptr) return;
-    const int before = addRow_->laneHeight();
-    addRow_->setShown(editable());
-    if (addRow_->laneHeight() != before) timeline_.resized();
-}
-
 SongEditorPage::HeldFiles SongEditorPage::held(const juce::StringArray& files) const {
     if (files == heldFiles_) return heldCount_;
     const auto isAudio = [](const juce::File& f) { return !f.getFileName().startsWithChar('.') && model::hasAudioExtension(f); };
@@ -164,10 +157,13 @@ PartLane* SongEditorPage::partLaneAt(juce::Point<int> point) const {
 }
 
 SongEditorPage::DropTarget SongEditorPage::dropTargetAt(const juce::StringArray& files, juce::Point<int> point) const {
-    if (!editable() || partsWindow_ != nullptr || !timeline_.isVisible() || !timeline_.getBounds().contains(point)) return DropTarget::None;
+    if (!editable() || partsWindow_ != nullptr) return DropTarget::None;
+    const bool onRow = addRow_->isVisible() && addRow_->getBounds().contains(point);
+    const bool onTracks = timeline_.isVisible() && timeline_.getBounds().contains(point);
+    if (!onRow && !onTracks) return DropTarget::None;
     const auto count = held(files);
     if (count.audio == 0) return DropTarget::None;
-    return count.single != juce::File() && partLaneAt(point) != nullptr ? DropTarget::Replace : DropTarget::Add;
+    return onTracks && count.single != juce::File() && partLaneAt(point) != nullptr ? DropTarget::Replace : DropTarget::Add;
 }
 
 bool SongEditorPage::isInterestedInFileDrag(const juce::StringArray& files) {
@@ -195,36 +191,27 @@ void SongEditorPage::filesDropped(const juce::StringArray& files, int x, int y) 
 }
 
 void SongEditorPage::showDrop(const juce::StringArray& files, juce::Point<int> point) {
+    // Only looks change here, in place: nothing is resized or scrolled, so what is under a still pointer stays the same.
     const auto target = dropTargetAt(files, point);
     const auto* over = target == DropTarget::Replace ? partLaneAt(point) : nullptr;
     const auto fileName = held(files).single.getFileName();
     for (auto* lane : partLanes_)
         lane->setDrop(target == DropTarget::None ? PartLane::Drop::None : lane == over ? PartLane::Drop::Replace : PartLane::Drop::Dimmed,
                       fileName);
-    if (addRow_ != nullptr) {
-        const int before = addRow_->laneHeight();
-        addRow_->setRoom(timeline_.viewport().getViewHeight());
-        if (target == DropTarget::Add) {
-            const int n = held(files).audio;
-            addRow_->setWords(true, "Drop to add " + juce::String(n) + (n == 1 ? " part to " : " parts to ") + state_.title,
-                              "You choose their roles before anything is added.");
-        } else {
-            addRow_->setWords(false, {}, target == DropTarget::Replace ? "Or drop it here to add it as a new part." : juce::String());
-        }
-        if (addRow_->laneHeight() != before) timeline_.resized();
-        if (target == DropTarget::Add && dropShown_ != DropTarget::Add) timeline_.scrollToLane(*addRow_);   // the drop zone in sight
+    if (target == DropTarget::Add) {
+        const int n = held(files).audio;
+        addRow_->setWords(true, "Drop to add " + juce::String(n) + (n == 1 ? " part to " : " parts to ") + state_.title,
+                          "You choose their roles before anything is added.");
+    } else {
+        addRow_->setWords(false, {}, target == DropTarget::Replace ? "Or drop it here to add it as a new part." : juce::String());
     }
-    dropShown_ = target;
 }
 
 void SongEditorPage::clearDrop() {
     for (auto* lane : partLanes_) lane->setDrop(PartLane::Drop::None);
-    if (addRow_ != nullptr) {
-        const int before = addRow_->laneHeight();
-        addRow_->setWords(false, {}, {});
-        if (addRow_->laneHeight() != before) timeline_.resized();
-    }
-    dropShown_ = DropTarget::None;
+    addRow_->setWords(false, {}, {});
+    heldFiles_.clear();                                           // the next drag counts its own files afresh
+    heldCount_ = {};
 }
 
 bool SongEditorPage::newAudioShown(const juce::String& partId) const {

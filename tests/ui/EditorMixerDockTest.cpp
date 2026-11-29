@@ -133,7 +133,8 @@ TEST_CASE("the song editor shows the mixer under the tracks, on This song, under
     CHECK(dock.splitterWords() == juce::String::fromUTF8("MIXER \xc2\xb7 THIS SONG"));
     CHECK(dock.mixer().songId() == id);  CHECK(dock.mixer().outputId().isEmpty());
     CHECK(dock.mixer().state().strips.size() == 5);              // Click, Cues, Keys, Bass, Perc
-    CHECK(page.timeline().getBottom() == dock.getY());            // the tracks above, the dock under them,
+    CHECK(page.timeline().getBottom() == page.addRow().getY());   // the tracks above, "+ Add parts" under them,
+    CHECK(page.addRow().getBottom() == dock.getY());              // the dock under it,
     CHECK(dock.getBottom() == page.getHeight() - 32);             // the footer under it
     CHECK(dock.splitter().getHeight() == EditorMixerDock::splitterHeight);
     CHECK(dock.panelHeight() == 440);                             // the mockup's, on a 1080 screen

@@ -34,7 +34,6 @@
 #include "ui/MixerPage.h"
 #include "ui/NewComputerPage.h"
 #include "ui/Pages.h"
-#include "ui/PartLanes.h"
 #include "ui/RemoteSetupPage.h"
 #include "ui/SetlistsPage.h"
 #include "ui/SetupPage.h"
@@ -559,8 +558,6 @@ juce::Image render(const juce::String& name, int width, int height) {
         scene.settle();
         if (synth.isNotEmpty()) {
             editor->timeline().select({EditorSelection::Kind::Part, {}, synth});
-            for (const auto& lane : editor->timeline().lanes())   // "+ Add parts" in sight, and Synth's track above it
-                if (auto* row = dynamic_cast<AddPartsLane*>(lane.get())) editor->timeline().scrollToLane(*row);
             editor->timeline().scrollToPart(synth);
         } else {
             editor->addParts(partCopies(scene, songId, "More parts", {{"Shaker.wav", 2}, {"Pad.wav", 0}, {"Click.wav", 2}}));

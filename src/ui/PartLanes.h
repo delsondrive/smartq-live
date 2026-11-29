@@ -22,8 +22,9 @@ namespace sqlive::ui {
 // be read says so in caution. A press on the header selects the part's track (EditorSelection::Kind::Part, marked by the
 // Timeline); a right-click, or a press on the track already selected, opens its menu (menu()): Rename… and Role ▸ are
 // commands, Replace audio… and Remove part… the page's, in Edit mode only. After a replace the subtitle is "NEW AUDIO".
-// While files are held over the tracks (setDrop), the lane is dimmed (the mockup's .part.dimmed), or, as the one a drop
-// would replace, outlined in mint over a faint waveform with "Drop to replace <part>'s audio with “<file>”" (.replace).
+// While files are held over the tracks (setDrop), the lane and its header are drawn at 35 % (the mockup's .part.dimmed),
+// or, as the one a drop would replace, outlined in mint over a faint waveform with "Drop to replace <part>'s audio with
+// “<file>”" (.replace).
 class PartLane : public Lane {
 public:
     static constexpr int height = 44, waveInset = 4;
@@ -34,7 +35,6 @@ public:
     juce::String title() const override { return name_; }
     juce::String subtitle() const override;
     bool subtitleInMint() const override { return newAudio_ || automation_.hasPoints(); }
-    bool dimmed() const override { return drop_ == Drop::Dimmed; }
     juce::Colour dot() const override { return colour_; }
     int laneHeight() const override { return height; }
     bool removeSelected() override { return automation_.removeSelected(); }
@@ -120,26 +120,20 @@ private:
     AutomationOverlay automation_;
 };
 
-// The "+ Add parts" row under the last part's track (the mockup's .addlane): across the headers' column too, a dashed mint
-// outline 40 px tall, 8 px below the track and 10 px in from each side, with "+ Add parts" in bold mint and "Drop audio files
-// here, or click to choose them. Each one starts with the song." in dim. A click is onClick (the page's file chooser).
-// While files are held over the tracks: one that would replace a part's audio leaves it as it is, saying "Or drop it here to
-// add it as a new part."; files that would be added make it a drop zone (.addlane.hot) up to 120 px tall (less when the
-// tracks have less room, setRoom), "Drop to add N parts to <song>" over "You choose their roles before anything is added.".
-// Hidden (no height) in Show mode: nothing can be added there.
-class AddPartsLane : public Lane {
+// The "+ Add parts" row (the mockup's .addlane), pinned under the tracks' scrolling area and above the mixer, so it is
+// always in sight: a dashed mint outline 40 px tall, 8 px in from the top and the foot and 10 px from the sides, with
+// "+ Add parts" in bold mint and "Drop audio files here, or click to choose them. Each one starts with the song." in dim.
+// A click is onClick (the page's file chooser). While files are held over the tracks it lights up in place, never growing:
+// one file that would replace a part's audio leaves it as it is, saying "Or drop it here to add it as a new part."; files
+// that would be added make it a drop zone (.addlane.hot: a 2 px mint outline on a faint mint fill), "Drop to add N parts to
+// <song>" in bold over "You choose their roles before anything is added." The page hides it in Show mode. Given less than
+// its 56 px (the page does so only when the tracks need it), it draws as one line in a 20 px outline, 2 px in.
+class AddPartsRow : public juce::Component {
 public:
-    static constexpr int height = 56, hotHeight = 136, margin = 8, sideMargin = 10;
-    static constexpr int hotMinimum = 72;                          // a drop zone never shrinks below this, whatever the room
+    static constexpr int height = 56, compactHeight = 24, margin = 8, sideMargin = 10;
 
-    AddPartsLane() { setMouseCursor(juce::MouseCursor::PointingHandCursor); }
+    AddPartsRow();
 
-    juce::String title() const override { return {}; }
-    int laneHeight() const override;
-    bool fullWidth() const override { return true; }
-
-    void setShown(bool);                                          // Edit mode, with a song open
-    void setRoom(int tracksHeight);                               // the scrolling tracks' height, for the drop zone's
     // The rest look ({} {}), or what files held over the tracks make it say; hot: a drop zone.
     void setWords(bool hot, const juce::String& headline, const juce::String& line);
     bool hot() const { return hot_; }
@@ -148,16 +142,13 @@ public:
     std::function<void()> onClick;
 
     void paint(juce::Graphics&) override;
-    void mouseDown(const juce::MouseEvent&) override {}           // not the cursor's: a click here chooses files
-    void mouseDrag(const juce::MouseEvent&) override {}
     void mouseUp(const juce::MouseEvent&) override;
 
     static inline const juce::String kAddParts = "+ Add parts";
     static inline const juce::String kRestLine = "Drop audio files here, or click to choose them. Each one starts with the song.";
 
 private:
-    bool shown_ = true, hot_ = false;
-    int room_ = hotHeight;
+    bool hot_ = false;
     juce::String headline_, line_;
 };
 

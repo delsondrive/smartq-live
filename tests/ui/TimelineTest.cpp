@@ -88,16 +88,15 @@ TEST_CASE("the song editor's timeline has a lane per part, the click and the tem
     ui::SongEditorPage page(s);  page.openSong(song);
     snapshot(page, 1280, 698);
     auto& lanes = page.timeline().lanes();
-    REQUIRE(lanes.size() == 8);                                   // the tempo, the sections, the cues, three parts, + Add parts, the click
+    REQUIRE(lanes.size() == 7);                                   // the tempo, the sections, the cues, three parts, the click
     CHECK(lanes[0]->title() == "Tempo");  CHECK(lanes[0]->getY() == 0);
     CHECK(lanes[1]->title() == "Sections");  CHECK(lanes[2]->title() == "Cues");  CHECK(lanes[2]->subtitle() == "1 bar early");
     CHECK(lanes[3]->title() == "Keys");  CHECK(dynamic_cast<ui::PartLane*>(lanes[3].get()) != nullptr);
     CHECK(lanes[3]->dot() == s.model().band().roles[3].colour);
-    CHECK(lanes[7]->title() == "Click");
+    CHECK(lanes[6]->title() == "Click");
     CHECK(lanes[0]->getHeight() == 28);  CHECK(lanes[1]->getHeight() == 28);  CHECK(lanes[2]->getHeight() == 24);
     CHECK(lanes[3]->getHeight() == 44);
-    CHECK(lanes[6]->getHeight() == ui::AddPartsLane::height);  CHECK(lanes[6]->fullWidth());
-    CHECK(lanes[7]->getHeight() == 36);
+    CHECK(lanes[6]->getHeight() == 36);
     CHECK(&page.lanesViewport() == &page.timeline().viewport());
     int switches = 0;
     for (auto* child : page.getChildren()) switches += dynamic_cast<ui::Segmented*>(child) != nullptr && child->isVisible() ? 1 : 0;

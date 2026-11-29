@@ -153,14 +153,18 @@ public:
         const float left = static_cast<float>(headerWidth);
         for (const auto& lane : timeline_.lanes_) {
             const juce::Rectangle<int> row(0, lane->getY(), getWidth(), lane->getHeight());
-            if (!row.intersects(clip) || lane->fullWidth()) continue;
+            if (!row.intersects(clip)) continue;
             const auto& picked = timeline_.selection_;
             const bool selected = picked.kind == EditorSelection::Kind::Part && picked.id.isNotEmpty() && lane->partId() == picked.id;
             if (selected) {                                       // the mockup's .lc behind a selected part: mint at 4 %
                 g.setColour(theme::mint.withAlpha(0.04f));
                 g.fillRect(row.withTrimmedLeft(headerWidth));
             }
+            // A lane drawn see-through (a part's track dimmed while files are held) has its header drawn the same.
+            const float alpha = lane->getAlpha();
+            if (alpha < 1.0f) g.beginTransparencyLayer(alpha);
             paintHeader(g, row.withWidth(std::min(headerWidth, getWidth())), *lane, selected);
+            if (alpha < 1.0f) g.endTransparencyLayer();
             const float top = static_cast<float>(row.getY()), height = static_cast<float>(row.getHeight() - 1);
             g.setColour(juce::Colours::white.withAlpha(0.025f));
             for (const float x : beats_) g.fillRect(left + x, top, 1.0f, height);
@@ -196,7 +200,7 @@ public:
         const auto at = getMouseXYRelative();
         if (at.x >= headerWidth) return {};
         for (const auto& lane : timeline_.lanes_)
-            if (at.y >= lane->getY() && at.y < lane->getBottom() && !lane->fullWidth()) {
+            if (at.y >= lane->getY() && at.y < lane->getBottom()) {
                 const auto words = laneHeaderText(lane->title(), lane->subtitle(), headerWidth, !lane->dot().isTransparent());
                 return lane->subtitle().isNotEmpty() || words.title != lane->title() ? words.tooltip : juce::String();
             }
@@ -428,17 +432,13 @@ void Timeline::select(EditorSelection selection) {
 void Timeline::scrollToPart(const juce::String& partId) {
     for (const auto& lane : lanes_)
         if (partId.isNotEmpty() && lane->partId() == partId) {
-            scrollToLane(*lane);
+            const int top = lane->getY(), bottom = lane->getBottom(), height = view_.getViewHeight();
+            int y = view_.getViewPositionY();
+            if (top < y) y = top;
+            else if (bottom > y + height) y = bottom - height;
+            view_.setViewPosition(view_.getViewPositionX(), y);
             return;
         }
-}
-
-void Timeline::scrollToLane(const Lane& lane) {
-    const int top = lane.getY(), bottom = lane.getBottom(), height = view_.getViewHeight();
-    int y = view_.getViewPositionY();
-    if (top < y) y = top;
-    else if (bottom > y + height) y = bottom - height;
-    view_.setViewPosition(view_.getViewPositionX(), y);
 }
 
 bool Timeline::removeSelected() {
@@ -501,8 +501,7 @@ void Timeline::moveCursorLine() {
 void Timeline::layoutLanes() {
     int y = 0;
     for (auto& lane : lanes_) {
-        const int x = lane->fullWidth() ? 0 : headerWidth;
-        lane->setBounds(x, y, std::max(0, body_->getWidth() - x), lane->laneHeight());
+        lane->setBounds(headerWidth, y, std::max(0, body_->getWidth() - headerWidth), lane->laneHeight());
         y += lane->laneHeight();
     }
 }

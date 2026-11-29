@@ -240,7 +240,7 @@ TEST_CASE("the song editor has a lane per device, keeps one for a removed device
     ui::SongEditorPage page(s);  page.openSong(song);
     snapshot(page, 1280, 698);
     auto& timeline = page.timeline();
-    REQUIRE(timeline.lanes().size() == 11);                        // tempo, sections, cues, three devices, three parts, + Add parts, click
+    REQUIRE(timeline.lanes().size() == 10);                        // tempo, sections, cues, three devices, three parts, click
     CHECK(timeline.lanes()[3]->title() == "Guitar 1");  CHECK(timeline.lanes()[4]->title() == "Guitar 2");
     CHECK(timeline.lanes()[5]->subtitle() == "no longer a device");
     CHECK(timeline.lanes()[3]->getHeight() == 24);

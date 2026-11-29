@@ -57,8 +57,6 @@ public:
     virtual void refresh() {}                                     // the band, the song or its audio changed: read again
     virtual void headerPressed(const juce::MouseEvent&) {}        // a press on the lane's header (either button)
     virtual juce::String partId() const { return {}; }            // a part's lane: its part's id
-    // A row across the headers' column too (the "+ Add parts" row): the Timeline draws no header, grid or line for it.
-    virtual bool fullWidth() const { return false; }
 
     // From the Timeline, whenever the scale, the tool, the snap or the selection changes. The scale may be nullptr (no song).
     void setContext(const BarScale*, EditTool, SnapTo, const EditorSelection*);
@@ -133,7 +131,6 @@ public:
     void select(EditorSelection);
     bool removeSelected();                                        // Delete: the first lane that removes something
     void scrollToPart(const juce::String& partId);
-    void scrollToLane(const Lane&);                               // the least scroll that shows that lane whole
 
     std::function<void()> onSelectionChanged;
     std::function<void()> onCursorMoved;                          // by a press or drag (not by followPlayhead or code)

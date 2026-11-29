@@ -328,21 +328,9 @@ void ClickLane::build() {
 
 // ---- The "+ Add parts" row ---------------------------------------------------------------------------------------------
 
-int AddPartsLane::laneHeight() const {
-    if (!shown_) return 0;
-    return hot_ ? juce::jlimit(hotMinimum, hotHeight, room_) : height;
-}
+AddPartsRow::AddPartsRow() { setMouseCursor(juce::MouseCursor::PointingHandCursor); }
 
-void AddPartsLane::setShown(bool shown) {
-    shown_ = shown;
-    setVisible(shown);                                            // the Timeline shows every lane it is given
-    if (!shown) hot_ = false;
-}
-
-void AddPartsLane::setRoom(int tracksHeight) { room_ = tracksHeight; }
-
-void AddPartsLane::setWords(bool hot, const juce::String& headline, const juce::String& line) {
-    hot = hot && shown_;
+void AddPartsRow::setWords(bool hot, const juce::String& headline, const juce::String& line) {
     if (hot == hot_ && headline == headline_ && line == line_) return;
     hot_ = hot;
     headline_ = headline;
@@ -350,14 +338,15 @@ void AddPartsLane::setWords(bool hot, const juce::String& headline, const juce::
     repaint();
 }
 
-void AddPartsLane::mouseUp(const juce::MouseEvent& e) {
+void AddPartsRow::mouseUp(const juce::MouseEvent& e) {
     if (!e.mods.isPopupMenu() && getLocalBounds().contains(e.getPosition()) && e.mouseWasClicked() && onClick) onClick();
 }
 
-void AddPartsLane::paint(juce::Graphics& g) {
-    const auto area = getLocalBounds().toFloat().reduced(static_cast<float>(sideMargin), static_cast<float>(margin));
+void AddPartsRow::paint(juce::Graphics& g) {
+    const bool compact = getHeight() < height;                    // one line, for a window short of room
+    const auto area = getLocalBounds().toFloat().reduced(static_cast<float>(sideMargin), compact ? 2.0f : static_cast<float>(margin));
     if (area.isEmpty()) return;
-    constexpr float radius = 8.0f;
+    const float radius = compact ? 6.0f : 8.0f;
     if (hot_) {
         g.setColour(theme::mint.withAlpha(0.08f));
         g.fillRoundedRectangle(area, radius);
@@ -370,20 +359,18 @@ void AddPartsLane::paint(juce::Graphics& g) {
     g.setColour(hot_ ? theme::mint : theme::mint.withAlpha(0.4f));
     g.fillPath(dashed);
 
-    if (hot_) {                                                   // the two lines, one over the other, in the middle
-        const auto big = theme::font(17.0f, true), small = theme::font(theme::sizeBase);
-        const float total = big.getHeight() + 4.0f + small.getHeight();
-        auto text = area.reduced(14.0f, 0.0f).withSizeKeepingCentre(area.getWidth() - 28.0f, total);
+    auto text = area.reduced(14.0f, 0.0f);
+    if (hot_ && !compact) {                                       // a bold line over a small one, in the middle
+        const auto bold = theme::font(theme::sizeBody, true), small = theme::font(theme::sizeCaption);
+        auto lines = text.withSizeKeepingCentre(text.getWidth(), bold.getHeight() + small.getHeight());
         g.setColour(theme::mint);
-        g.setFont(big);
-        g.drawFittedText(headline(), text.removeFromTop(big.getHeight()).toNearestInt(), juce::Justification::centred, 1, 0.9f);
-        text.removeFromTop(4.0f);
+        g.setFont(bold);
+        g.drawText(shorten(headline(), bold, lines.getWidth()), lines.removeFromTop(bold.getHeight()), juce::Justification::centred, false);
         g.setColour(theme::mid);
         g.setFont(small);
-        g.drawFittedText(line(), text.toNearestInt(), juce::Justification::centred, 1, 0.9f);
+        g.drawText(shorten(line(), small, lines.getWidth()), lines, juce::Justification::centred, false);
         return;
     }
-    auto text = area.reduced(14.0f, 0.0f);
     const auto bold = theme::font(theme::sizeBody, true), body = theme::font(theme::sizeBody);
     const float w = std::min(text.getWidth(), std::ceil(widthOf(bold, headline())));
     g.setColour(theme::mint);

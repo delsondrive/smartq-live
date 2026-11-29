@@ -619,7 +619,8 @@ TEST_CASE("the Song editor's mixer shows the Effects box at its own height: four
         if (w == 1100) CHECK(keys->slotsShown() == 0);            // the slim line
         CHECK(keys->faderZoneArea().getHeight() >= 120);
         CHECK(keys->getLocalBounds().contains(keys->effectsArea()));
-        CHECK(page.timeline().getHeight() >= BarRuler::height + 2 * PartLane::height);   // the tracks keep two lanes
+        // The tracks keep two lanes; at the smallest window "+ Add parts" (one line) takes 24 px of them, the slim line first.
+        CHECK(page.timeline().getHeight() + (w == 1100 ? page.addRow().getHeight() : 0) >= BarRuler::height + 2 * PartLane::height);
         CHECK(childrenInside(page));
         // Dragged as short as it goes: the fader keeps its 120 px, the box gives way altogether.
         dragDock(dock, 5000);

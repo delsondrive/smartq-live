@@ -547,7 +547,7 @@ TEST_CASE("with the other tools the line shows, thinner, and takes no edit; the 
     auto& lanes = page.timeline().lanes();
     auto* keys = dynamic_cast<ui::PartLane*>(lanes[3].get());
     auto* bass = dynamic_cast<ui::PartLane*>(lanes[4].get());
-    auto* click = dynamic_cast<ui::ClickLane*>(lanes.back().get());   // the last lane, under "+ Add parts"
+    auto* click = dynamic_cast<ui::ClickLane*>(lanes[6].get());
     REQUIRE(keys != nullptr);  REQUIRE(bass != nullptr);  REQUIRE(click != nullptr);
     CHECK(keys->subtitle() == "automation");  CHECK(keys->subtitleInMint());
     CHECK(click->subtitle() == "automation");  CHECK(click->subtitleInMint());

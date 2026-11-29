@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <utility>
 #include <vector>
 
@@ -12,6 +13,7 @@
 #include "tests/support/Signals.h"
 #include "tests/support/TempDir.h"
 #include "ui/AddPartsDialog.h"
+#include "ui/BarRuler.h"
 #include "ui/EditorInspector.h"
 #include "ui/Format.h"
 #include "ui/PartCard.h"
@@ -58,11 +60,7 @@ void pumpUntil(Done done) {
 
 const juce::String kMiddle = juce::String::fromUTF8(" \xc2\xb7 ");   // " · "
 
-AddPartsLane* addRowOf(SongEditorPage& page) {
-    for (const auto& lane : page.timeline().lanes())
-        if (auto* row = dynamic_cast<AddPartsLane*>(lane.get())) return row;
-    return nullptr;
-}
+AddPartsRow* addRowOf(SongEditorPage& page) { return &page.addRow(); }
 
 // Where a component's middle is, in the page.
 juce::Point<int> middleOf(SongEditorPage& page, juce::Component& c) { return page.getLocalPoint(&c, c.getLocalBounds().getCentre()); }
@@ -315,7 +313,7 @@ TEST_CASE("one audio file held over a part's track replaces it; elsewhere, or se
 
     SongEditorPage page(s);
     page.openSong(songId);
-    page.setBounds(0, 0, 1920, 1018);                             // tall enough to show every track and the add row
+    page.setBounds(0, 0, 1280, 698);
     auto* keys = laneOf(page, keysId);
     auto* row = addRowOf(page);
     REQUIRE(keys != nullptr);
@@ -323,8 +321,8 @@ TEST_CASE("one audio file held over a part's track replaces it; elsewhere, or se
     const auto onKeys = middleOf(page, *keys);
     const auto onKeysName = page.getLocalPoint(keys, juce::Point<int>(-Timeline::headerWidth / 2, keys->getHeight() / 2));
     const auto onRow = middleOf(page, *row);
-    const auto& view = page.lanesViewport();
-    REQUIRE(page.getLocalArea(&view, view.getLocalBounds()).contains(page.getLocalArea(row, row->getLocalBounds())));
+    REQUIRE(row->isVisible());
+    REQUIRE(page.getLocalBounds().contains(row->getBounds()));    // always in sight, under the tracks
     using Target = SongEditorPage::DropTarget;
 
     CHECK(page.dropTargetAt({one}, onKeys) == Target::Replace);
@@ -350,6 +348,7 @@ TEST_CASE("one audio file held over a part's track replaces it; elsewhere, or se
     CHECK_FALSE(row->hot());
     CHECK(row->headline() == "+ Add parts");
     CHECK(row->line() == "Or drop it here to add it as a new part.");
+    CHECK(std::abs(laneOf(page, partNamed(s, songId, "Bass")->id)->getAlpha() - 0.35f) < 0.01f);   // dimmed, header and lane alike
     page.fileDragMove({one}, onRow.x, onRow.y);
     CHECK(keys->drop() == PartLane::Drop::Dimmed);
     CHECK(row->hot());
@@ -359,7 +358,7 @@ TEST_CASE("one audio file held over a part's track replaces it; elsewhere, or se
     CHECK_FALSE(row->hot());
     CHECK(row->line() == "Drop audio files here, or click to choose them. Each one starts with the song.");
 
-    // Several files: the add row grows into a drop zone, wherever they are held on the tracks.
+    // Several files: the add row lights up as a drop zone, wherever they are held on the tracks.
     page.fileDragEnter({a, b, midi}, onKeys.x, onKeys.y);
     CHECK(row->hot());
     CHECK(row->headline() == "Drop to add 2 parts to First Light");
@@ -395,7 +394,7 @@ TEST_CASE("a file dropped on a part's track replaces its audio; several open the
     const auto shaker = writeSine(files.dir().getChildFile("Shaker.wav"), 48000.0, 1, 1.0, 440.0, 0.3f);
     SongEditorPage page(s);
     page.openSong(songId);
-    page.setBounds(0, 0, 1920, 1018);                             // tall enough to show every track and the add row
+    page.setBounds(0, 0, 1280, 698);
     CHECK(page.addPartsDialog() == nullptr);
 
     const auto onKeys = middleOf(page, *laneOf(page, keysId));
@@ -417,40 +416,95 @@ TEST_CASE("a file dropped on a part's track replaces its audio; several open the
     CHECK(page.dropTargetAt({pad.getFullPathName()}, onRow) == SongEditorPage::DropTarget::None);
 }
 
-TEST_CASE("the + Add parts row sits under the last part's track, and shows whole when files are held", "[songparts]") {
+TEST_CASE("the + Add parts row sits under the tracks, above the mixer, in sight at every size", "[songparts]") {
     DemoSession d; auto& s = *d.session;
     ScopedLook look;
     const auto songId = songNamed(s, "First Light");
-    const auto lastId = s.model().song(songId)->parts.back().id;
     const juce::StringArray two{"C:/stems/Pad.wav", "C:/stems/Shaker.wav"};
     SongEditorPage page(s);
     page.openSong(songId);
     for (const auto& [w, h] : {std::pair{1100, 618}, std::pair{1280, 698}, std::pair{1920, 1018}}) {
         INFO(w << " x " << h);
         page.setBounds(0, 0, w, h);
-        auto* row = addRowOf(page);
-        auto* last = laneOf(page, lastId);
-        REQUIRE(row != nullptr);
-        REQUIRE(last != nullptr);
-        CHECK(row->isVisible());
-        CHECK(row->getY() == last->getBottom());                  // in the scrolling tracks, right under the last part
-        CHECK(row->getX() == 0);                                  // across the names' column too
-        CHECK(row->getWidth() == row->getParentComponent()->getWidth());
-        CHECK(row->headline() == "+ Add parts");
-        CHECK(row->line() == "Drop audio files here, or click to choose them. Each one starts with the song.");
+        auto& row = page.addRow();
+        CHECK(row.isVisible());
+        // 56 px. At the smallest window the mixer's slim Effects line and the tracks' ruler and two lanes fill the room
+        // exactly, so the row is its one-line 24 px and the tracks give those 24 px up (they still scroll).
+        CHECK(row.getHeight() == (w == 1100 ? AddPartsRow::compactHeight : AddPartsRow::height));
+        CHECK(page.timeline().getHeight() + row.getHeight() >= BarRuler::height + 2 * PartLane::height);
+        if (w != 1100) CHECK(page.timeline().getHeight() >= BarRuler::height + 2 * PartLane::height);
+        CHECK(page.getLocalBounds().contains(row.getBounds()));
+        CHECK(row.getY() == page.timeline().getBottom());          // right under the tracks' scrolling area
+        CHECK(row.getBottom() == page.mixerDock().getY());         // and over the mixer
+        CHECK(row.getX() == page.timeline().getX());
+        CHECK(row.getWidth() == page.timeline().getWidth());
+        CHECK(row.headline() == "+ Add parts");
+        CHECK(row.line() == "Drop audio files here, or click to choose them. Each one starts with the song.");
         CHECK(childrenInside(page));
 
-        // Files held over the tracks: the row grows into a drop zone and the tracks scroll to show it whole.
+        // Files held: it lights up in place, the same size.
+        const auto before = row.getBounds();
         const auto at = onRuler(page);
         page.fileDragEnter(two, at.x, at.y);
-        CHECK(row->hot());
-        const auto shown = page.getLocalArea(row, row->getLocalBounds());
-        const auto& view = page.lanesViewport();
-        CHECK(page.getLocalArea(&view, view.getLocalBounds()).contains(shown));
-        CHECK(page.getLocalBounds().contains(shown));
-        CHECK(childrenInside(page));
+        CHECK(row.hot());
+        CHECK(row.getBounds() == before);
         page.fileDragExit(two);
-        CHECK_FALSE(row->hot());
+        CHECK_FALSE(row.hot());
         CHECK(childrenInside(page));
     }
+}
+
+TEST_CASE("files held still over the tracks keep their target, and the tracks never scroll under them", "[songparts]") {
+    DemoSession d; auto& s = *d.session;
+    ScopedLook look;
+    const auto songId = songNamed(s, "First Light");
+    const juce::StringArray one{"C:/stems/Keys v2.wav"};
+    SongEditorPage page(s);
+    page.openSong(songId);
+    page.setBounds(0, 0, 1280, 698);
+    const auto& view = page.lanesViewport();
+    REQUIRE(view.getViewedComponent()->getHeight() > view.getViewHeight());   // the tracks are taller than the view
+    const auto keys = partNamed(s, songId, "Keys")->id;
+    using Target = SongEditorPage::DropTarget;
+
+    // One file held on a lane that is no part's (the ruler, then the Sections lane): Add, and it stays Add.
+    for (const auto at : {onRuler(page), middleOf(page, *page.timeline().lanes()[1])}) {
+        const auto scrolled = view.getViewPosition();
+        page.fileDragEnter(one, at.x, at.y);
+        for (int i = 0; i < 10; ++i) {
+            page.fileDragMove(one, at.x, at.y);
+            CHECK(page.dropTargetAt(one, at) == Target::Add);
+            CHECK(page.addRow().hot());
+            CHECK(laneOf(page, keys)->drop() == PartLane::Drop::Dimmed);
+            CHECK(view.getViewPosition() == scrolled);
+        }
+        page.fileDragExit(one);
+    }
+
+    // On a part's track: Replace, and it stays Replace.
+    const auto onKeys = middleOf(page, *laneOf(page, keys));
+    const auto scrolled = view.getViewPosition();
+    page.fileDragEnter(one, onKeys.x, onKeys.y);
+    for (int i = 0; i < 10; ++i) {
+        page.fileDragMove(one, onKeys.x, onKeys.y);
+        CHECK(page.dropTargetAt(one, onKeys) == Target::Replace);
+        CHECK(laneOf(page, keys)->drop() == PartLane::Drop::Replace);
+        CHECK_FALSE(page.addRow().hot());
+        CHECK(view.getViewPosition() == scrolled);
+    }
+    page.fileDragExit(one);
+}
+
+TEST_CASE("with no song open nothing is a drop target and there is no add row", "[songparts]") {
+    DemoSession d; auto& s = *d.session;
+    ScopedLook look;
+    SongEditorPage page(s);
+    page.openSong({});
+    page.setBounds(0, 0, 1280, 698);
+    const juce::StringArray one{"C:/stems/Keys v2.wav"};
+    for (const auto at : {juce::Point<int>(600, 300), juce::Point<int>(600, 600), juce::Point<int>(20, 20)})
+        CHECK(page.dropTargetAt(one, at) == SongEditorPage::DropTarget::None);
+    CHECK_FALSE(page.isInterestedInFileDrag(one));
+    CHECK_FALSE(page.addRow().isVisible());
+    CHECK(childrenInside(page));
 }
