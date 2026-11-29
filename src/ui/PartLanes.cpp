@@ -77,6 +77,36 @@ void PartLane::setNewAudio(bool shown) {
     repaint();
 }
 
+void PartLane::setDrop(Drop drop, const juce::String& fileName) {
+    const auto file = drop == Drop::Replace ? fileName : juce::String();
+    if (drop == drop_ && file == dropFile_) return;
+    const bool headerChanged = (drop == Drop::Dimmed) != (drop_ == Drop::Dimmed);
+    drop_ = drop;
+    dropFile_ = file;
+    setAlpha(drop_ == Drop::Dimmed ? 0.35f : 1.0f);               // the mockup's .part.dimmed
+    if (auto* parent = getParentComponent(); parent != nullptr && headerChanged) parent->repaint();   // the header, dimmed
+    repaint();
+}
+
+juce::String PartLane::dropWords() const {
+    if (drop_ != Drop::Replace) return {};
+    return "Drop to replace " + name_ + "'s audio with " + juce::String::fromUTF8("\xe2\x80\x9c") + dropFile_
+           + juce::String::fromUTF8("\xe2\x80\x9d");
+}
+
+void PartLane::paintOverChildren(juce::Graphics& g) {
+    if (drop_ != Drop::Replace) return;
+    // The mockup's .replace: 2 px in, a 2 px mint outline round a faint mint fill, the words in the middle.
+    const auto box = getLocalBounds().toFloat().reduced(2.0f);
+    g.setColour(theme::mint.withAlpha(0.12f));
+    g.fillRoundedRectangle(box, 6.0f);
+    g.setColour(theme::mint);
+    g.drawRoundedRectangle(box.reduced(1.0f), 6.0f, 2.0f);
+    g.setColour(theme::text);
+    g.setFont(theme::font(theme::sizeBody, true));
+    g.drawFittedText(dropWords(), box.toNearestInt().reduced(12, 0), juce::Justification::centred, 1, 0.9f);
+}
+
 void PartLane::refresh() {
     const auto* song = session_.model().song(songId_);
     if (song == nullptr) return;                                  // undone away: the page is about to hear
@@ -113,7 +143,7 @@ void PartLane::paint(juce::Graphics& g) {
     const float gain = peak_ > 1.0e-6f ? 0.9f * half / peak_ : 0.0f;
     // The mockup's canvas.wf: a 1.3 px bar every 2 px, at 75 % opacity, so a dense part keeps its texture. Each is drawn at
     // the level the automation gives there (silent: none), within the waveform's area.
-    g.setColour(colour_.withMultipliedAlpha(0.75f));
+    g.setColour(colour_.withMultipliedAlpha(drop_ == Drop::Replace ? 0.25f : 0.75f));   // faint under the Replace look
     const float highest = static_cast<float>(waveInset), lowest = static_cast<float>(height - waveInset);
     for (std::size_t x = 0; x < lo_.size(); x += 2) {
         float lo = lo_[x], hi = hi_[x];
@@ -294,6 +324,75 @@ void ClickLane::build() {
     const auto countInStart = static_cast<engine::SamplePos>(std::llround(scale.tempo().secondsAt({1 - countInBars_, 1.0}) * kRate));
     for (const auto& tick : engine::buildClickTicks(scale.tempo(), kRate, from, to, subdivision))
         ticks_.push_back({scale.xAtSeconds(static_cast<double>(tick.at) / kRate), tick.kind, tick.at >= countInStart && tick.at < 0});
+}
+
+// ---- The "+ Add parts" row ---------------------------------------------------------------------------------------------
+
+int AddPartsLane::laneHeight() const {
+    if (!shown_) return 0;
+    return hot_ ? juce::jlimit(hotMinimum, hotHeight, room_) : height;
+}
+
+void AddPartsLane::setShown(bool shown) {
+    shown_ = shown;
+    setVisible(shown);                                            // the Timeline shows every lane it is given
+    if (!shown) hot_ = false;
+}
+
+void AddPartsLane::setRoom(int tracksHeight) { room_ = tracksHeight; }
+
+void AddPartsLane::setWords(bool hot, const juce::String& headline, const juce::String& line) {
+    hot = hot && shown_;
+    if (hot == hot_ && headline == headline_ && line == line_) return;
+    hot_ = hot;
+    headline_ = headline;
+    line_ = line;
+    repaint();
+}
+
+void AddPartsLane::mouseUp(const juce::MouseEvent& e) {
+    if (!e.mods.isPopupMenu() && getLocalBounds().contains(e.getPosition()) && e.mouseWasClicked() && onClick) onClick();
+}
+
+void AddPartsLane::paint(juce::Graphics& g) {
+    const auto area = getLocalBounds().toFloat().reduced(static_cast<float>(sideMargin), static_cast<float>(margin));
+    if (area.isEmpty()) return;
+    constexpr float radius = 8.0f;
+    if (hot_) {
+        g.setColour(theme::mint.withAlpha(0.08f));
+        g.fillRoundedRectangle(area, radius);
+    }
+    juce::Path outline, dashed;
+    const float stroke = hot_ ? 2.0f : 1.0f;
+    outline.addRoundedRectangle(area.reduced(stroke / 2.0f), radius);
+    const float dashes[] = {6.0f, 4.0f};
+    juce::PathStrokeType(stroke).createDashedStroke(dashed, outline, dashes, 2);
+    g.setColour(hot_ ? theme::mint : theme::mint.withAlpha(0.4f));
+    g.fillPath(dashed);
+
+    if (hot_) {                                                   // the two lines, one over the other, in the middle
+        const auto big = theme::font(17.0f, true), small = theme::font(theme::sizeBase);
+        const float total = big.getHeight() + 4.0f + small.getHeight();
+        auto text = area.reduced(14.0f, 0.0f).withSizeKeepingCentre(area.getWidth() - 28.0f, total);
+        g.setColour(theme::mint);
+        g.setFont(big);
+        g.drawFittedText(headline(), text.removeFromTop(big.getHeight()).toNearestInt(), juce::Justification::centred, 1, 0.9f);
+        text.removeFromTop(4.0f);
+        g.setColour(theme::mid);
+        g.setFont(small);
+        g.drawFittedText(line(), text.toNearestInt(), juce::Justification::centred, 1, 0.9f);
+        return;
+    }
+    auto text = area.reduced(14.0f, 0.0f);
+    const auto bold = theme::font(theme::sizeBody, true), body = theme::font(theme::sizeBody);
+    const float w = std::min(text.getWidth(), std::ceil(widthOf(bold, headline())));
+    g.setColour(theme::mint);
+    g.setFont(bold);
+    g.drawText(headline(), text.removeFromLeft(w), juce::Justification::centredLeft, false);
+    text.removeFromLeft(std::min(10.0f, text.getWidth()));
+    g.setColour(theme::dim);
+    g.setFont(body);
+    g.drawText(shorten(line(), body, text.getWidth()), text, juce::Justification::centredLeft, false);
 }
 
 }  // namespace sqlive::ui

@@ -25,7 +25,7 @@ constexpr double kDrawnFloor = 0.008;
 TEST_CASE("every screen renders, and none is blank", "[screens]") {
     juce::ScopedJuceInitialiser_GUI gui;
     sqlive::test::ScopedLook look;
-    CHECK(ui::screenNames().size() == 19);
+    CHECK(ui::screenNames().size() == 21);
     // The window buttons as the window shows them: in Edit mode, at the bar's far right; none in Show mode, which is full
     // screen on stage. The close button's glyph is drawn in --mid (dimmed under a dialog's veil); in Show mode the EDIT/SHOW
     // switch's ember SHOW is there instead.
@@ -44,7 +44,7 @@ TEST_CASE("every screen renders, and none is blank", "[screens]") {
     }
     sqlive::test::TempDir t;
     REQUIRE(ui::renderScreens(t.dir()).wasOk());
-    CHECK(t.dir().getNumberOfChildFiles(juce::File::findFiles, "*.png") == 19);
+    CHECK(t.dir().getNumberOfChildFiles(juce::File::findFiles, "*.png") == 21);
     CHECK(t.dir().getNumberOfChildFiles(juce::File::findFiles, "*.part") == 0);
 }
 

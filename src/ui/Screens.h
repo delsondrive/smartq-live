@@ -30,6 +30,10 @@ namespace sqlive::ui {
 //   new-song       the New song dialog over the Setlists page, with three stems, one it can't place, and a MIDI file
 //   song-editor    the Song editor on the first song: every lane, its "Long ending" with the Chorus just put in once more,
 //                  "Watch me" in the Chorus, and Guitar 1's change at bar 9 selected
+//   song-parts     the Song editor on the first song with a Synth part added, its track selected and its Part card shown,
+//                  "+ Add parts" under the tracks (the song-parts mockup's #part, without the menu)
+//   add-parts      the Add parts window over the Song editor with three files: Shaker (its role guessed), Pad (no role
+//                  yet) and Click (left out) (the song-parts mockup's #add)
 //   outputs        the Outputs tab on the rig's first output, its roles levelled and panned as the mockup's #output (Keys and
 //                  Guitars unlinked, BVs not sent), its own chain on, the first song played to bar 10 with the meters moving
 //   routing        Setup's audio and routing

@@ -19,13 +19,15 @@ The Cubase-style mixer is in: real faders, live meters, pan, solo and keyboard e
 
 Effects on parts and outputs are in: an EQ, Dynamic, De-Ess, Width or Transient on a part, and an EQ, Dynamic, Limit or Width on an output (Smart Q's modules), heard live in Edit mode and prepared for Show mode.
 
+A song's parts can be changed in the Song editor: add parts with **+ Add parts** or by dropping stems on the tracks, replace a part's audio by dropping a file on its track or with **Replace audio…**, and remove a part with **Del**, each one undo step.
+
 On Windows the window has no separate title strip: the top bar is the title bar (drag its empty parts to move the window; minimise, maximise and close sit at its right end).
 
 ## Using it
 
 1. Start `Smart Q Live.exe`. Open your band folder, start a new one, or click **Try the demo band**.
 2. The first time on this computer, click **Set up this computer**: choose your audio interface and check each output with the test tone.
-3. Click **+ New song**, drop a folder of stems on the window (a drop on Setlists or the Song editor also opens it), plus the song's MIDI file if you have one, check the roles, and click **Create song**.
+3. Click **+ New song**, drop a folder of stems on the window (a drop on Setlists also opens it), plus the song's MIDI file if you have one, check the roles, and click **Create song**.
 4. In the Song editor, set the tempo, **Bar 1 starts at** and the count-in.
 5. On Setup's **MIDI & controls** page, click **+ Add a device** for each pedalboard, choose its port and channel, and paste in its patch names. In the Song editor, place its changes on its lane.
 6. Make a setlist, drag songs in, and set what happens after each song. Set up an output and a mix for each band member.

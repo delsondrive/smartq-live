@@ -51,7 +51,6 @@ const Role* partRoleNamed(const BandDoc& band, const juce::String& lowerName) {
 }
 
 bool isMidiFile(const juce::File& f) { return f.hasFileExtension(".mid;.midi"); }
-bool hasAudioExtension(const juce::File& f) { return f.hasFileExtension(".wav;.aif;.aiff;.flac;.mp3;.ogg;.opus"); }
 
 // Characters every name starts with, cut back to end at a separator (neither letter nor digit) and to leave something of every name.
 int sharedLeadLength(const juce::StringArray& names) {
@@ -97,6 +96,8 @@ juce::Result writeConverted(juce::AudioFormatReader& reader, const juce::File& p
 }
 
 }  // namespace
+
+bool hasAudioExtension(const juce::File& f) { return f.hasFileExtension(".wav;.aif;.aiff;.flac;.mp3;.ogg;.opus"); }
 
 juce::String guessRoleId(const juce::String& fileStem, const BandDoc& band) {
     const auto words = wordsOf(fileStem);

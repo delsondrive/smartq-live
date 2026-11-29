@@ -19,6 +19,8 @@ struct ImportPlan { juce::String title; std::vector<ImportFile> files; juce::Fil
 juce::String guessRoleId(const juce::String& fileStem, const BandDoc&);
 // Whether a file's name has the word click, clk, metronome, guide or cue in it.
 bool looksLikeAClick(const juce::String& fileStem);
+// Whether the file's name ends as the audio files inspectFiles reads do (.wav .aif .aiff .flac .mp3 .ogg .opus).
+bool hasAudioExtension(const juce::File&);
 // Looks at dropped files (a folder: the files directly inside it) without copying anything.
 ImportPlan inspectFiles(const juce::Array<juce::File>& dropped, const BandDoc&);
 

@@ -153,7 +153,7 @@ public:
         const float left = static_cast<float>(headerWidth);
         for (const auto& lane : timeline_.lanes_) {
             const juce::Rectangle<int> row(0, lane->getY(), getWidth(), lane->getHeight());
-            if (!row.intersects(clip)) continue;
+            if (!row.intersects(clip) || lane->fullWidth()) continue;
             const auto& picked = timeline_.selection_;
             const bool selected = picked.kind == EditorSelection::Kind::Part && picked.id.isNotEmpty() && lane->partId() == picked.id;
             if (selected) {                                       // the mockup's .lc behind a selected part: mint at 4 %
@@ -196,7 +196,7 @@ public:
         const auto at = getMouseXYRelative();
         if (at.x >= headerWidth) return {};
         for (const auto& lane : timeline_.lanes_)
-            if (at.y >= lane->getY() && at.y < lane->getBottom()) {
+            if (at.y >= lane->getY() && at.y < lane->getBottom() && !lane->fullWidth()) {
                 const auto words = laneHeaderText(lane->title(), lane->subtitle(), headerWidth, !lane->dot().isTransparent());
                 return lane->subtitle().isNotEmpty() || words.title != lane->title() ? words.tooltip : juce::String();
             }
@@ -428,13 +428,17 @@ void Timeline::select(EditorSelection selection) {
 void Timeline::scrollToPart(const juce::String& partId) {
     for (const auto& lane : lanes_)
         if (partId.isNotEmpty() && lane->partId() == partId) {
-            const int top = lane->getY(), bottom = lane->getBottom(), height = view_.getViewHeight();
-            int y = view_.getViewPositionY();
-            if (top < y) y = top;
-            else if (bottom > y + height) y = bottom - height;
-            view_.setViewPosition(view_.getViewPositionX(), y);
+            scrollToLane(*lane);
             return;
         }
+}
+
+void Timeline::scrollToLane(const Lane& lane) {
+    const int top = lane.getY(), bottom = lane.getBottom(), height = view_.getViewHeight();
+    int y = view_.getViewPositionY();
+    if (top < y) y = top;
+    else if (bottom > y + height) y = bottom - height;
+    view_.setViewPosition(view_.getViewPositionX(), y);
 }
 
 bool Timeline::removeSelected() {
@@ -497,7 +501,8 @@ void Timeline::moveCursorLine() {
 void Timeline::layoutLanes() {
     int y = 0;
     for (auto& lane : lanes_) {
-        lane->setBounds(headerWidth, y, std::max(0, body_->getWidth() - headerWidth), lane->laneHeight());
+        const int x = lane->fullWidth() ? 0 : headerWidth;
+        lane->setBounds(x, y, std::max(0, body_->getWidth() - x), lane->laneHeight());
         y += lane->laneHeight();
     }
 }

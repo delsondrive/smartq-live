@@ -14,7 +14,7 @@ Smart Q Live plays your backing tracks for a show. It keeps your songs and setli
 
 These are the screens:
 
-- **Song editor**: one song, with its arrangements, its tempo, its count-in, its sections, its cues, a lane of pedal changes for each MIDI device, and its parts with their automation. Its mixer, under the tracks, holds the song's levels.
+- **Song editor**: one song, with its arrangements, its tempo, its count-in, its sections, its cues, a lane of pedal changes for each MIDI device, and its parts with their automation (parts can be added, replaced and removed there). Its mixer, under the tracks, holds the song's levels.
 - **Outputs**: the mix of one output, the same in every song.
 - **Setlists**: the running order of a show.
 - **Setup**: your audio interface, your outputs and your roles on its **Audio & routing** page; your MIDI devices and what each action is triggered by on its **MIDI & controls** page; the section types and their spoken cues on its **Cue voice** page; the phone remote on its **Remote** page.
@@ -61,7 +61,7 @@ Have a real song's stems in a folder: one audio file for each part, and a click 
 - [ ] Type a **Song title** and click **Create song**. The song is made and shows in the song list.
 - [ ] Open the band folder in Explorer. The song has its own folder, with its audio inside, converted. Every part you kept is there. The click file you left out is not.
 - [ ] Open **+ New song** again. Drop one folder of stems, then use the **choose files** link to add one more file. It shows as one more row in the list.
-- [ ] Drop a folder of stems on the Song editor page itself, not on the window. The same window opens with those files.
+- [ ] Drop a folder of stems on the Setlists page itself, not on the window. The same window opens with those files. (Dropped on a song's tracks in the Song editor, files are added to that song instead: see section 34.)
 
 ## 3. The Song editor
 
@@ -437,6 +437,29 @@ At the PC, with real audio and headphones on (low volume first). Use a song with
 - [ ] **Nothing in the band folder grows:** look at the band folder (OneDrive) before and after preparing: no new files and no bigger files. The prepared audio is only in this computer's own folder (`Prepared audio`, next to the settings file).
 
 If anything is wrong, see "What to write down" below: for effects, also write down the song, the part or output, the effect, whether it was Edit or Show mode, and what the footer said.
+
+## 34. A song's parts
+
+At the PC, with real audio and headphones on (low volume first). Use a song with several parts, and have a few more stems for it in a folder: two new ones (one named so the app can guess its role, like `Shaker.wav`, one it can't, like `Pad.wav`), a click file, and a new take of one of the song's parts that runs a few seconds longer than the song. Edit mode unless a line says Show mode.
+
+- [ ] **The add row:** open the song in the Song editor. Under the last part's track is a dashed mint row: **+ Add parts** Drop audio files here, or click to choose them. Each one starts with the song. Make the window as small as it goes and as large as it goes: the row stays under the last part (scroll the tracks to reach it) and is never cut off at the sides.
+- [ ] **Add by dropping:** drag the two new stems and the click file from Explorer over the tracks: the tracks dim and the add row grows into a drop zone, **Drop to add 3 parts to** and the song's name, then **You choose their roles before anything is added.** Drop them: **Add parts to “**the song**”** opens.
+- [ ] **Roles:** in the window, Shaker has its role guessed (Perc); Pad shows **Choose a role** in amber and the footer says **Pad needs a role.**; the click file is switched off with a note that it looks like a click. **Add 2 parts** can't be clicked until Pad has a role. Choose one: the button works.
+- [ ] **Added:** click **Add 2 parts**: a progress bar, then the window closes. Two new tracks are under the others, each with its waveform starting at bar 1, and the status line says **Added 2 parts.** with **Undo**. The click file was not added. Each new part has a strip in the mixer under the tracks.
+- [ ] **Add with the row:** click **+ Add parts**: a file chooser opens for audio files. Choose one or more: the same window opens with them.
+- [ ] **Undo an add:** click the status line's **Undo** (or Ctrl+Z): the parts added in one go all go, in one step. Ctrl+Y brings them back.
+- [ ] **Replace by dropping:** drag one audio file over a part's track: the other tracks dim, that track lights up mint with **Drop to replace** the part's **audio with “**the file**”**, and the add row says **Or drop it here to add it as a new part.** Drop it: **Replacing** the part's **audio…** shows with a progress bar, then the status line says the part **now plays “**the file**”. Its level, pan, effects and automation stay.** The track says **NEW AUDIO**. Its level, pan, effects and automation are as they were.
+- [ ] **Replace with the menu:** select a part's track: its **PART** card shows the file's name, Stereo or Mono, its length and rate. Click **Replace audio…** (or right-click the track and choose **Replace audio…**) and choose a file: the same happens.
+- [ ] **A longer replacement:** replace a part with the take that runs longer than the song: the status line and the Part card say how many seconds longer it is and that the song now ends that much later. The timeline reaches the new end.
+- [ ] **Undo a replace:** click the status line's **Undo** (or Ctrl+Z): the part plays its old file again, **NEW AUDIO** goes, and a longer song is back to its old length. Ctrl+Y replaces it again.
+- [ ] **Remove:** select a part's track and press **Del**: it asks **Remove** the part **from** the song**?** with **Undo brings it back.** **Cancel** keeps it. **Remove** takes the track and its mixer strip away. Ctrl+Z brings it back with its level, pan, effects and automation. The card's **Remove** and the track menu's **Remove part…** ask the same.
+- [ ] **Not audio:** drag a MIDI file, a text file, or a folder holding only those, over the tracks: nothing lights up and a drop does nothing. A MIDI file dropped together with stems is left out of **Add parts**, with a note saying why.
+- [ ] **Too many channels:** drop a 5.1 (six-channel) file on a part's track: the status line says **This file has 6 channels; a part can be mono or stereo.** and nothing changes.
+- [ ] **Show mode:** go to Show mode: the add row is gone, the Part card has no buttons, Del does nothing, and files dragged over the tracks light nothing up and are not taken.
+- [ ] **(by ear)** A replaced stem in time: play the song with the replaced part from bar 1 to the end in Edit mode: it plays in time with the other parts all the way through, with no gap or jump where it starts. Go to Show mode (let "Ready for the show?" finish preparing) and play it again from bar 1 to the end: it is in time there too, and sounds the same.
+- [ ] **(by ear)** An added stem in time: play the song with the parts you added, in Edit mode and then in Show mode: each one starts with the song and stays in time with the others to the end.
+
+If anything is wrong, see "What to write down" below: for a song's parts, also write down the song, the part, the file (its name, format, channels and length), and whether it was dropped or chosen.
 
 ## What to write down
 

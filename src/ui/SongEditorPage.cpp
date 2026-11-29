@@ -490,6 +490,7 @@ void SongEditorPage::buildLanes() {
             partLanes_[i]->setMissing(state_.parts[i].missing);
             partLanes_[i]->setNewAudio(newAudioShown(state_.parts[i].partId));
         }
+        updateAddRow();
         return;
     }
     if (songId_ != laneSong_) timeline_.setSong(songId_);
@@ -499,6 +500,8 @@ void SongEditorPage::buildLanes() {
     inspector_.forgetTempoLane();                                 // before the lane its TEMPO card points at goes
     tempoLane_ = nullptr;
     partLanes_.clear();
+    addRow_ = nullptr;
+    dropShown_ = DropTarget::None;
     std::vector<std::unique_ptr<Lane>> lanes;
     if (songId_.isNotEmpty()) {
         auto tempo = std::make_unique<TempoLane>(session_, songId_);
@@ -516,9 +519,14 @@ void SongEditorPage::buildLanes() {
             partLanes_.push_back(lane.get());
             lanes.push_back(std::move(lane));
         }
+        auto row = std::make_unique<AddPartsLane>();              // under the last part's track
+        row->onClick = [this] { chooseFilesToAdd(); };
+        addRow_ = row.get();
+        lanes.push_back(std::move(row));
         lanes.push_back(std::make_unique<ClickLane>(session_, songId_));
     }
     timeline_.setLanes(std::move(lanes));
+    updateAddRow();
 }
 
 void SongEditorPage::showInspector() {

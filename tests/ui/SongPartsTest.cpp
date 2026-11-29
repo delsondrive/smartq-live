@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <utility>
 #include <vector>
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -10,6 +11,7 @@
 #include "tests/support/Pixels.h"
 #include "tests/support/Signals.h"
 #include "tests/support/TempDir.h"
+#include "ui/AddPartsDialog.h"
 #include "ui/EditorInspector.h"
 #include "ui/Format.h"
 #include "ui/PartCard.h"
@@ -55,6 +57,22 @@ void pumpUntil(Done done) {
 }
 
 const juce::String kMiddle = juce::String::fromUTF8(" \xc2\xb7 ");   // " · "
+
+AddPartsLane* addRowOf(SongEditorPage& page) {
+    for (const auto& lane : page.timeline().lanes())
+        if (auto* row = dynamic_cast<AddPartsLane*>(lane.get())) return row;
+    return nullptr;
+}
+
+// Where a component's middle is, in the page.
+juce::Point<int> middleOf(SongEditorPage& page, juce::Component& c) { return page.getLocalPoint(&c, c.getLocalBounds().getCentre()); }
+
+// On the BARS ruler: on the tracks, but on no lane.
+juce::Point<int> onRuler(SongEditorPage& page) {
+    return page.getLocalPoint(&page.timeline(), juce::Point<int>(Timeline::headerWidth + 40, 10));
+}
+
+juce::String quoted(const juce::String& s) { return juce::String::fromUTF8("\xe2\x80\x9c") + s + juce::String::fromUTF8("\xe2\x80\x9d"); }
 
 }  // namespace
 
@@ -277,4 +295,162 @@ TEST_CASE("the Part card says the file is missing once the page finds it gone", 
     REQUIRE(page.timeline().selection().id == keysId);
     CHECK(page.inspector().partCard().state().missing);
     CHECK(page.inspector().partCard().state().fileFacts == "The audio file is missing");
+}
+
+TEST_CASE("one audio file held over a part's track replaces it; elsewhere, or several files, adds", "[songparts]") {
+    DemoSession d; auto& s = *d.session; TempDir files;
+    ScopedLook look;
+    const auto songId = songNamed(s, "First Light");
+    const auto keysId = partNamed(s, songId, "Keys")->id;
+    const auto one = files.dir().getChildFile("one.wav").getFullPathName();
+    const auto a = files.dir().getChildFile("a.wav").getFullPathName(), b = files.dir().getChildFile("b.flac").getFullPathName();
+    const auto midi = files.dir().getChildFile("song.mid").getFullPathName();
+    const auto text = files.dir().getChildFile("notes.txt").getFullPathName();
+    const auto stems = files.dir().getChildFile("Stems");
+    REQUIRE(stems.createDirectory());
+    writeSine(stems.getChildFile("Pad.wav"), 48000.0, 1, 0.5, 330.0, 0.3f);
+    const auto midis = files.dir().getChildFile("Midis");
+    REQUIRE(midis.createDirectory());
+    REQUIRE(midis.getChildFile("song.mid").replaceWithText("not really"));
+
+    SongEditorPage page(s);
+    page.openSong(songId);
+    page.setBounds(0, 0, 1920, 1018);                             // tall enough to show every track and the add row
+    auto* keys = laneOf(page, keysId);
+    auto* row = addRowOf(page);
+    REQUIRE(keys != nullptr);
+    REQUIRE(row != nullptr);
+    const auto onKeys = middleOf(page, *keys);
+    const auto onKeysName = page.getLocalPoint(keys, juce::Point<int>(-Timeline::headerWidth / 2, keys->getHeight() / 2));
+    const auto onRow = middleOf(page, *row);
+    const auto& view = page.lanesViewport();
+    REQUIRE(page.getLocalArea(&view, view.getLocalBounds()).contains(page.getLocalArea(row, row->getLocalBounds())));
+    using Target = SongEditorPage::DropTarget;
+
+    CHECK(page.dropTargetAt({one}, onKeys) == Target::Replace);
+    CHECK(page.dropTargetAt({one}, onKeysName) == Target::Replace);   // its name is its track too
+    CHECK(page.dropTargetAt({one, midi}, onKeys) == Target::Replace);  // a MIDI file doesn't count
+    CHECK(page.dropTargetAt({a, b}, onKeys) == Target::Add);
+    CHECK(page.dropTargetAt({one}, onRow) == Target::Add);
+    CHECK(page.dropTargetAt({one}, onRuler(page)) == Target::Add);
+    CHECK(page.dropTargetAt({stems.getFullPathName()}, onKeys) == Target::Add);   // a folder is added from
+    CHECK(page.dropTargetAt({midi}, onKeys) == Target::None);
+    CHECK(page.dropTargetAt({midi, text}, onRow) == Target::None);
+    CHECK(page.dropTargetAt({midis.getFullPathName()}, onRow) == Target::None);   // a folder with no audio in it
+    CHECK(page.dropTargetAt({one}, {20, 20}) == Target::None);        // the list of songs is not the tracks
+    CHECK(page.isInterestedInFileDrag({one}));
+    CHECK_FALSE(page.isInterestedInFileDrag({midi, text}));
+
+    // Held over Keys: its track lights up and says what a drop does, the other tracks dim, the add row offers itself.
+    page.fileDragEnter({one}, onKeys.x, onKeys.y);
+    CHECK(keys->drop() == PartLane::Drop::Replace);
+    CHECK(keys->dropWords() == "Drop to replace Keys's audio with " + quoted("one.wav"));
+    for (const auto& lane : page.timeline().lanes())
+        if (auto* part = dynamic_cast<PartLane*>(lane.get()); part != nullptr && part != keys) CHECK(part->drop() == PartLane::Drop::Dimmed);
+    CHECK_FALSE(row->hot());
+    CHECK(row->headline() == "+ Add parts");
+    CHECK(row->line() == "Or drop it here to add it as a new part.");
+    page.fileDragMove({one}, onRow.x, onRow.y);
+    CHECK(keys->drop() == PartLane::Drop::Dimmed);
+    CHECK(row->hot());
+    CHECK(row->headline() == "Drop to add 1 part to First Light");
+    page.fileDragExit({one});
+    CHECK(keys->drop() == PartLane::Drop::None);
+    CHECK_FALSE(row->hot());
+    CHECK(row->line() == "Drop audio files here, or click to choose them. Each one starts with the song.");
+
+    // Several files: the add row grows into a drop zone, wherever they are held on the tracks.
+    page.fileDragEnter({a, b, midi}, onKeys.x, onKeys.y);
+    CHECK(row->hot());
+    CHECK(row->headline() == "Drop to add 2 parts to First Light");
+    CHECK(row->line() == "You choose their roles before anything is added.");
+    CHECK(keys->drop() == PartLane::Drop::Dimmed);
+    page.fileDragExit({a, b, midi});
+
+    // Nothing that is audio: nothing lights up.
+    page.fileDragEnter({midi}, onKeys.x, onKeys.y);
+    CHECK(keys->drop() == PartLane::Drop::None);
+    CHECK_FALSE(row->hot());
+    page.fileDragExit({midi});
+
+    // Show mode: nothing is a target, and the add row is gone.
+    s.enterShow();
+    REQUIRE(s.mode() == app::Mode::Show);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+    CHECK(page.dropTargetAt({one}, onKeys) == Target::None);
+    CHECK(page.dropTargetAt({a, b}, onRuler(page)) == Target::None);
+    CHECK_FALSE(page.isInterestedInFileDrag({one}));
+    CHECK_FALSE(row->isVisible());
+    CHECK(childrenInside(page));
+}
+
+TEST_CASE("a file dropped on a part's track replaces its audio; several open the Add parts window", "[songparts]") {
+    DemoSession d; auto& s = *d.session; TempDir files;
+    ScopedLook look;
+    const auto songId = songNamed(s, "First Light");
+    const auto keysId = partNamed(s, songId, "Keys")->id;
+    const auto oldFile = partNamed(s, songId, "Keys")->file;
+    const auto source = writeSine(files.dir().getChildFile("Keys v2.wav"), 48000.0, 2, 2.0, 330.0, 0.3f);
+    const auto pad = writeSine(files.dir().getChildFile("Pad.wav"), 48000.0, 1, 1.0, 220.0, 0.3f);
+    const auto shaker = writeSine(files.dir().getChildFile("Shaker.wav"), 48000.0, 1, 1.0, 440.0, 0.3f);
+    SongEditorPage page(s);
+    page.openSong(songId);
+    page.setBounds(0, 0, 1920, 1018);                             // tall enough to show every track and the add row
+    CHECK(page.addPartsDialog() == nullptr);
+
+    const auto onKeys = middleOf(page, *laneOf(page, keysId));
+    page.fileDragEnter({source.getFullPathName()}, onKeys.x, onKeys.y);
+    page.filesDropped({source.getFullPathName()}, onKeys.x, onKeys.y);
+    CHECK(laneOf(page, keysId)->drop() == PartLane::Drop::None);   // the look goes with the drop
+    pumpUntil([&] { return page.statusMessage().isNotEmpty(); });
+    CHECK(page.statusMessage().startsWith("Keys now plays " + quoted("Keys v2.wav")));
+    CHECK(partNamed(s, songId, "Keys")->file != oldFile);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(100);   // the Replacing window closes
+
+    const auto onRow = middleOf(page, *addRowOf(page));
+    page.filesDropped({pad.getFullPathName(), shaker.getFullPathName()}, onRow.x, onRow.y);
+    auto* dialog = page.addPartsDialog();
+    REQUIRE(dialog != nullptr);
+    CHECK(dialog->state().rows.size() == 2);
+    CHECK(dialog->state().title == "Add parts to " + quoted("First Light"));
+    // While it is open nothing else is a target.
+    CHECK(page.dropTargetAt({pad.getFullPathName()}, onRow) == SongEditorPage::DropTarget::None);
+}
+
+TEST_CASE("the + Add parts row sits under the last part's track, and shows whole when files are held", "[songparts]") {
+    DemoSession d; auto& s = *d.session;
+    ScopedLook look;
+    const auto songId = songNamed(s, "First Light");
+    const auto lastId = s.model().song(songId)->parts.back().id;
+    const juce::StringArray two{"C:/stems/Pad.wav", "C:/stems/Shaker.wav"};
+    SongEditorPage page(s);
+    page.openSong(songId);
+    for (const auto& [w, h] : {std::pair{1100, 618}, std::pair{1280, 698}, std::pair{1920, 1018}}) {
+        INFO(w << " x " << h);
+        page.setBounds(0, 0, w, h);
+        auto* row = addRowOf(page);
+        auto* last = laneOf(page, lastId);
+        REQUIRE(row != nullptr);
+        REQUIRE(last != nullptr);
+        CHECK(row->isVisible());
+        CHECK(row->getY() == last->getBottom());                  // in the scrolling tracks, right under the last part
+        CHECK(row->getX() == 0);                                  // across the names' column too
+        CHECK(row->getWidth() == row->getParentComponent()->getWidth());
+        CHECK(row->headline() == "+ Add parts");
+        CHECK(row->line() == "Drop audio files here, or click to choose them. Each one starts with the song.");
+        CHECK(childrenInside(page));
+
+        // Files held over the tracks: the row grows into a drop zone and the tracks scroll to show it whole.
+        const auto at = onRuler(page);
+        page.fileDragEnter(two, at.x, at.y);
+        CHECK(row->hot());
+        const auto shown = page.getLocalArea(row, row->getLocalBounds());
+        const auto& view = page.lanesViewport();
+        CHECK(page.getLocalArea(&view, view.getLocalBounds()).contains(shown));
+        CHECK(page.getLocalBounds().contains(shown));
+        CHECK(childrenInside(page));
+        page.fileDragExit(two);
+        CHECK_FALSE(row->hot());
+        CHECK(childrenInside(page));
+    }
 }

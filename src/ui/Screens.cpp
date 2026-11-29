@@ -26,6 +26,7 @@
 #include "model/DemoBand.h"
 #include "model/DocumentsJson.h"
 #include "model/JsonObject.h"
+#include "model/PartImport.h"
 #include "model/Snapshots.h"
 #include "ui/AppShell.h"
 #include "ui/EffectsWindow.h"
@@ -33,6 +34,7 @@
 #include "ui/MixerPage.h"
 #include "ui/NewComputerPage.h"
 #include "ui/Pages.h"
+#include "ui/PartLanes.h"
 #include "ui/RemoteSetupPage.h"
 #include "ui/SetlistsPage.h"
 #include "ui/SetupPage.h"
@@ -375,6 +377,34 @@ juce::String partNamed(const app::Session& session, const juce::String& songId, 
     return {};
 }
 
+// Copies of the song's own parts' files, under new names in a folder of the scene's: {name, the part's index}.
+juce::Array<juce::File> partCopies(Scene& scene, const juce::String& songId, const juce::String& folderName,
+                                   std::initializer_list<std::pair<const char*, int>> made) {
+    juce::Array<juce::File> files;
+    const auto* song = scene.session().model().song(songId);
+    const auto folder = scene.folder().getChildFile(folderName);
+    if (song == nullptr || !folder.createDirectory()) return files;
+    for (const auto& [name, part] : made) {
+        if (part >= (int) song->parts.size()) continue;
+        const auto target = folder.getChildFile(name);
+        if (scene.session().folder().audioFile(*song, song->parts[(size_t) part]).copyFileTo(target)) files.add(target);
+    }
+    return files;
+}
+
+// A Synth part added to the song as the Add parts window adds one (converted into its audio/ folder, then one undo step),
+// from a copy of its Keys file; its id, or "" when it couldn't be.
+juce::String addSynthPart(Scene& scene, const juce::String& songId) {
+    auto& session = scene.session();
+    const auto files = partCopies(scene, songId, "Synth", {{"Synth.wav", 0}});
+    if (files.isEmpty()) return {};
+    const auto plan = model::inspectFiles(files, session.model().band());
+    const auto converted = model::convertPartFiles(plan, session.folder().songFolder(songId), session.model().band().sampleRate,
+                                                   [](double) { return true; });
+    if (converted.result.failed() || model::commitAddedParts(converted, songId, session.commands()).failed()) return {};
+    return partNamed(session, songId, "Synth");
+}
+
 // Effects on a chain, in order: each kind, on or off, with a threshold (a Dynamic) or a ceiling (a Limit) when given.
 struct Fx {
     const char* kind;
@@ -514,6 +544,28 @@ juce::Image render(const juce::String& name, int width, int height) {
             playMeterFrames(session, [&mixer](double now) { mixer.tickMeters(now); });
         }
         session.flushNow();                                       // "Saved ✓", as the mockup has it
+    } else if (name == "song-parts" || name == "add-parts") {
+        // The song-parts mockup's #part: the first song with a Synth part added, its track selected and its Part card shown,
+        // "+ Add parts" under the tracks. Its #add: the Add parts window over the editor with three files, one the app
+        // places (Shaker, a Perc), one it can't (Pad) and a click it leaves out.
+        const auto songId = scene.songIdAt(0);
+        const auto synth = name == "song-parts" ? addSynthPart(scene, songId) : juce::String();
+        if (name == "song-parts" && synth.isEmpty()) return {};
+        if (auto* setlists = scene.page<SetlistsPage>(Page::Setlists); setlists != nullptr && setlists->onOpenSong)
+            setlists->onOpenSong(songId);
+        auto* editor = scene.page<SongEditorPage>(Page::SongEditor);
+        if (editor == nullptr) return {};
+        shell.setBounds(0, 0, width, height);                     // laid out before the selection scrolls to it
+        scene.settle();
+        if (synth.isNotEmpty()) {
+            editor->timeline().select({EditorSelection::Kind::Part, {}, synth});
+            for (const auto& lane : editor->timeline().lanes())   // "+ Add parts" in sight, and Synth's track above it
+                if (auto* row = dynamic_cast<AddPartsLane*>(lane.get())) editor->timeline().scrollToLane(*row);
+            editor->timeline().scrollToPart(synth);
+        } else {
+            editor->addParts(partCopies(scene, songId, "More parts", {{"Shaker.wav", 2}, {"Pad.wav", 0}, {"Click.wav", 2}}));
+        }
+        session.flushNow();
     } else if (name == "midi-setup") {
         // A footswitch learned for Start and one for Stop, as the mockup has them: CC 64 and CC 65 on channel 10.
         for (const auto& [action, controller] : {std::pair{"start", 64}, std::pair{"stop", 65}}) {
@@ -644,7 +696,7 @@ juce::Image render(const juce::String& name, int width, int height) {
 
 juce::StringArray screenNames() {
     return {"main-view", "stage-playing", "stage-looping", "stage-between", "stage-loading", "preshow-check", "interrupted",
-            "welcome", "new-computer", "setlists", "new-song", "song-editor", "outputs", "routing",
+            "welcome", "new-computer", "setlists", "new-song", "song-editor", "song-parts", "add-parts", "outputs", "routing",
             "midi-setup", "cue-voice", "snapshots", "remote-setup", "effects-window"};
 }
 

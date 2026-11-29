@@ -22,6 +22,8 @@
 
 namespace sqlive::ui {
 
+class AddPartsDialog;
+class AddPartsLane;
 class PartLane;
 class Veil;
 
@@ -63,7 +65,8 @@ SongEditorState makeSongEditorState(const app::Session&, const juce::String& son
 // "▶ Play from the cursor", "▶ Play as arranged") (the tools go to a second row when the window is too narrow for one).
 // Under that, the ArrangementRow. The Timeline: the Tempo lane, the SectionsLane, the CuesLane, a MidiLane per device
 // (midiLaneDevices: the band's, then any the song still has changes for), one PartLane per part (a click on its name
-// selects its track; a right-click: Rename…, Role, Replace audio…, Remove part…) and the ClickLane, the parts and the click each with its
+// selects its track; a right-click: Rename…, Role, Replace audio…, Remove part…), the "+ Add parts" row (AddPartsLane: a
+// click chooses files to add; files held over the tracks light it or a part's track up) and the ClickLane, the parts and the click each with its
 // AutomationOverlay, under the BARS ruler, with the white cursor line (moved by a click or drag on the ruler or a lane's
 // empty space, snapped as the snap says; Alt for no snap), which follows the playhead while the song plays. Under the
 // tracks, the EditorMixerDock: the mixer on This song, its selection linked with the tracks'. Right (290 px): the
@@ -76,7 +79,10 @@ SongEditorState makeSongEditorState(const app::Session&, const juce::String& son
 // Every edit is a command (Session::commands()), and only in Edit mode. Space (Edit mode) plays from the cursor or stops;
 // Delete removes what is selected (a part's track, while the tracks hold the keys: asked first).
 // The page refreshes on Session::changes() while it is visible, and when it is shown again.
-class SongEditorPage : public juce::Component, public juce::DragAndDropContainer, private juce::ChangeListener {
+class SongEditorPage : public juce::Component,
+                       public juce::DragAndDropContainer,
+                       public juce::FileDragAndDropTarget,
+                       private juce::ChangeListener {
 public:
     explicit SongEditorPage(app::Session&);
     ~SongEditorPage() override;
@@ -114,6 +120,20 @@ public:
     bool newAudioShown(const juce::String& partId) const;         // its track says "NEW AUDIO": replaced, until another song
     bool statusUndoShown() const;                                 // the status line offers "Undo": its step is still the last
     void undoFromStatus();                                        // the status line's "Undo"
+    AddPartsDialog* addPartsDialog() const;                       // for tests: the Add parts window while it is open
+
+    // Files dropped on the tracks (the ruler, the lanes and their names), in Edit mode with a song open and no window open.
+    // Exactly one audio file over a part's track (its name or its lane) replaces that part's audio (Replace); audio anywhere
+    // else on the tracks, several audio files, or a folder with audio in it are added (Add). Audio is what inspectFiles
+    // reads (model::hasAudioExtension); MIDI and other files don't count, and with nothing that is audio it is None. While
+    // they are held the part tracks dim, the one a drop would replace lights up, and the add row says what a drop does.
+    enum class DropTarget { None, Add, Replace };
+    DropTarget dropTargetAt(const juce::StringArray& files, juce::Point<int>) const;
+    bool isInterestedInFileDrag(const juce::StringArray&) override;
+    void fileDragEnter(const juce::StringArray&, int x, int y) override;
+    void fileDragMove(const juce::StringArray&, int x, int y) override;
+    void fileDragExit(const juce::StringArray&) override;
+    void filesDropped(const juce::StringArray&, int x, int y) override;
 
     // A yes-or-no question (the part's removal). Unset, it is a message box over the page; a test answers it here.
     struct Question { juce::String title, message, yes; };
@@ -169,6 +189,14 @@ private:
     void clearParts();                                            // another song: no message, no "NEW AUDIO"
     void closePartsWindow();                                      // hidden now, deleted once the call that asked has returned
     void openPartsWindow(std::unique_ptr<juce::Component> dialog, int width, std::function<int()> height);
+    // Files held over the tracks: how many audio files they would add (a folder's own audio files counted), and the one
+    // audio file held alone (not from a folder), which a drop on a part's track would replace it with.
+    struct HeldFiles { int audio = 0; juce::File single; };
+    HeldFiles held(const juce::StringArray&) const;               // counted once for each set of files held
+    PartLane* partLaneAt(juce::Point<int>) const;                 // the part's track (name or lane) shown under that point
+    void showDrop(const juce::StringArray&, juce::Point<int>);    // the tracks' look for files held there
+    void clearDrop();
+    void updateAddRow();                                          // shown in Edit mode only
 
     app::Session& session_;
     SongEditorState state_;
@@ -220,6 +248,10 @@ private:
     std::map<juce::String, NewAudio> newAudio_;                   // by part id
     juce::Rectangle<int> statusUndo_;                             // where the footer drew "Undo"
     std::unique_ptr<Veil> partsWindow_, closedWindow_;            // the Add parts or Replacing window; one just closed
+    AddPartsLane* addRow_ = nullptr;                              // the timeline's, while it has it
+    DropTarget dropShown_ = DropTarget::None;                     // what the tracks show for files held over them
+    mutable juce::StringArray heldFiles_;                         // the files last counted, and what held() made of them
+    mutable HeldFiles heldCount_;
 };
 
 }  // namespace sqlive::ui
