@@ -2,6 +2,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "model/JsonObject.h"
 #include "tests/support/DemoSession.h"
 #include "tests/support/Signals.h"
 #include "tests/support/TempDir.h"
@@ -151,4 +152,43 @@ TEST_CASE("in Show mode the replacing window converts nothing", "[replaceaudio]"
     CHECK(sentence == "Replacing audio is for Edit mode.");
     CHECK(partNamed(s, songId, "Keys")->file == oldFile);
     CHECK(audioFiles(s, songId) == filesBefore);
+}
+
+TEST_CASE("a replacement whose part was removed meanwhile is deleted and says so", "[replaceaudio]") {
+    DemoSession d; auto& s = *d.session; TempDir files;
+    const auto songId = songNamed(s, "First Light");
+    const auto partId = partNamed(s, songId, "Keys")->id;
+    const int filesBefore = audioFiles(s, songId);
+    const auto source = writeSine(files.dir().getChildFile("Keys v2.wav"), 48000.0, 2, 5.0, 330.0, 0.3f);
+    ReplaceAudioDialog dialog(s, songId, partId, source);
+    REQUIRE(s.commands().run("part.remove", model::jsonObject({{"songId", songId}, {"partId", partId}})).ok);
+    bool done = false, ok = true;
+    juce::String sentence;
+    dialog.onDone = [&](bool o, juce::String text) { done = true; ok = o; sentence = text; };
+    pumpUntil([&] { return done; });
+    REQUIRE(done);
+    CHECK_FALSE(ok);
+    CHECK(sentence == "That part no longer exists.");
+    CHECK(partNamed(s, songId, "Keys") == nullptr);
+    CHECK(audioFiles(s, songId) == filesBefore);
+}
+
+TEST_CASE("a replacement whose song was removed meanwhile leaves no file behind", "[replaceaudio]") {
+    DemoSession d; auto& s = *d.session; TempDir files;
+    const auto songId = songNamed(s, "First Light");
+    const auto partId = partNamed(s, songId, "Keys")->id;
+    const auto audioDir = s.folder().songFolder(songId).getChildFile("audio");
+    const int filesBefore = audioDir.getNumberOfChildFiles(juce::File::findFiles);
+    const auto source = writeSine(files.dir().getChildFile("Keys v2.wav"), 48000.0, 2, 5.0, 330.0, 0.3f);
+    ReplaceAudioDialog dialog(s, songId, partId, source);
+    REQUIRE(s.commands().run("song.remove", model::jsonObject({{"songId", songId}})).ok);
+    bool done = false, ok = true;
+    juce::String sentence;
+    dialog.onDone = [&](bool o, juce::String text) { done = true; ok = o; sentence = text; };
+    pumpUntil([&] { return done; });
+    REQUIRE(done);
+    CHECK_FALSE(ok);
+    CHECK(sentence.isNotEmpty());
+    CHECK(sentence.contains("no longer exists"));
+    CHECK(audioDir.getNumberOfChildFiles(juce::File::findFiles) == filesBefore);
 }

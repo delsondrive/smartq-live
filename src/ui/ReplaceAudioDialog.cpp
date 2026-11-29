@@ -78,7 +78,10 @@ ReplaceAudioDialog::ReplaceAudioDialog(app::Session& session, juce::String songI
     worker_->startThread();
 }
 
-ReplaceAudioDialog::~ReplaceAudioDialog() { stopConverting(); }
+ReplaceAudioDialog::~ReplaceAudioDialog() {
+    stopConverting();
+    cancelPendingUpdate();
+}
 
 void ReplaceAudioDialog::cancel() {
     stopConverting();
