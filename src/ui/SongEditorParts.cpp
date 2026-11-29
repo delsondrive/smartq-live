@@ -120,8 +120,15 @@ bool SongEditorPage::newAudioShown(const juce::String& partId) const {
     return part != nullptr && part->file == found->second.file;   // undone: the old audio, no label
 }
 
+// Undo is offered only while the step the message is about is still the last one done: any other change since (on
+// another page, to another song or to the band) would make it undo something else.
+bool SongEditorPage::statusUndoShown() const {
+    const auto& commands = session_.commands();
+    return status_.undo && editable() && commands.canUndo() && commands.changeCount() == status_.mark;
+}
+
 void SongEditorPage::undoFromStatus() {
-    if (!editable() || !status_.undo) return;
+    if (!statusUndoShown()) return;
     const auto result = session_.commands().undo();
     if (!result.ok) tellUser(dialog_, *this, result.message);
     setStatus({}, true, false);
@@ -131,7 +138,7 @@ void SongEditorPage::undoFromStatus() {
 void SongEditorPage::setStatus(const juce::String& words, bool ok, bool undo) {
     const auto* song = session_.model().song(songId_);
     status_ = {};
-    if (words.isNotEmpty() && song != nullptr) status_ = {words, songId_, ok, undo, *song};
+    if (words.isNotEmpty() && song != nullptr) status_ = {words, songId_, ok, undo, session_.commands().changeCount(), *song};
     repaint(footer_);
 }
 
@@ -155,6 +162,12 @@ void SongEditorPage::ask(const Question& question, std::function<void(bool yes)>
                                                      .withButton("Cancel"),
                                                  [then = std::move(then)](int answer) { then(answer == 1); });
 }
+
+void SongEditorPage::mouseMove(const juce::MouseEvent& e) {
+    setMouseCursor(statusUndo_.contains(e.getPosition()) ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+}
+
+void SongEditorPage::mouseExit(const juce::MouseEvent&) { setMouseCursor(juce::MouseCursor::NormalCursor); }
 
 void SongEditorPage::mouseDown(const juce::MouseEvent& e) {
     if (!e.mods.isPopupMenu() && statusUndo_.contains(e.getPosition())) undoFromStatus();

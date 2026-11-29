@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <map>
@@ -55,6 +56,9 @@ public:
         juce::String name; How how = How::Run;
     };
     const Step& lastStep() const noexcept { return last_step_; }
+    // How many runs, undos and redos have changed something, and history clears, since it was made: the same number means
+    // the undo stack's top is the same step (a view that offers to undo one step checks it has not moved on).
+    std::uint64_t changeCount() const noexcept { return change_count_; }
 
     const BandModel& model() const noexcept { return band_model_; }
 
@@ -69,6 +73,7 @@ private:
     std::map<juce::String, Handler> handlers_;
     std::deque<Entry> undo_stack_, redo_stack_;
     Step last_step_;
+    std::uint64_t change_count_ = 0;
     Guard guard_;
 };
 

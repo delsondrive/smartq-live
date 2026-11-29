@@ -121,6 +121,7 @@ void PartCard::show(const juce::String& songId, const juce::String& partId, bool
     if ((songId != songId_ || partId != partId_) && name_.hasKeyboardFocus(false)) finishName(true);   // to the part it was for
     juce::File file;
     auto next = basicsOf(session_, songId, partId, file);
+    editable_ = editable;
     next.editable = next.editable && editable;
     // The file's header is read only when the part or its file is another one, never at every refresh.
     const auto key = songId + "\n" + partId + "\n" + file.getFullPathName();
@@ -161,6 +162,12 @@ void PartCard::show(const juce::String& songId, const juce::String& partId, bool
     remove_.setVisible(state_.editable);
     resized();
     repaint();
+}
+
+void PartCard::setMissing(bool missing) {
+    if (!state_.visible || missing == state_.missing) return;
+    factsKey_.clear();                                            // read the header again: the disk decides
+    show(songId_, partId_, editable_);
 }
 
 void PartCard::setWarning(const juce::String& words) {

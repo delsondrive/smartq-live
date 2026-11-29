@@ -21,6 +21,7 @@ void CommandLayer::apply(const std::vector<BandModel::Change>& changes, bool use
 }
 
 void CommandLayer::notify(const std::vector<BandModel::Change>& changes) {
+    if (!changes.empty()) ++change_count_;
     if (!onChanged || changes.empty()) return;
     std::vector<DocKey> keys;
     for (const auto& c : changes) keys.push_back(c.key);
@@ -108,7 +109,11 @@ CommandResult CommandLayer::redo() {
     return CommandResult::success();
 }
 
-void CommandLayer::clearHistory() { undo_stack_.clear(); redo_stack_.clear(); }
+void CommandLayer::clearHistory() {
+    undo_stack_.clear();
+    redo_stack_.clear();
+    ++change_count_;
+}
 void CommandLayer::clearRedo() { redo_stack_.clear(); }
 
 }  // namespace sqlive::model

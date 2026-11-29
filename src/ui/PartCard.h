@@ -41,6 +41,8 @@ public:
     const juce::String& partId() const { return partId_; }
     int idealHeight() const;
     void setWarning(const juce::String&);                         // "" for the usual dim note
+    // What the page last found on disk (missingParts): when it differs from what the card read, the header is read again.
+    void setMissing(bool);
     bool buttonsShown() const { return replace_.isVisible(); }
 
     std::function<void()> onReplace, onRemove;
@@ -63,6 +65,7 @@ private:
     juce::String songId_, partId_;
     PartCardState state_;
     juce::String warning_;
+    bool editable_ = false;                                       // as show() was last given it
     juce::StringArray roleIds_;                                   // what each item of role_ sets
     juce::String factsKey_;                                       // the song, part and file state_'s facts were read for
     CapsLabel label_;

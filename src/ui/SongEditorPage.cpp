@@ -427,6 +427,8 @@ void SongEditorPage::refresh(bool force) {
     // The status line says what was done until the song changes again.
     if (status_.words.isNotEmpty() && (doc == nullptr || status_.songId != songId_ || !status_.after || !(*status_.after == *doc)))
         setStatus({}, true, false);
+    else if (status_.words.isNotEmpty() && statusUndoShown() == statusUndo_.isEmpty())
+        repaint(footer_);                                         // its Undo comes or goes (another change was made)
 
     timeline_.followPlayhead();                                   // while this song plays, the cursor is the playhead
     auto loaded = session_.cache().loaded(songId_);
@@ -526,6 +528,7 @@ void SongEditorPage::showInspector() {
         return;
     }
     if (picked.kind != EditorSelection::Kind::Part) return;
+    inspector_.partCard().setMissing(missing_.count(picked.id) > 0);   // as the page last found the files on disk
     // After a replace that made the song longer, the PART card says so too.
     const auto found = newAudio_.find(picked.id);
     inspector_.partCard().setWarning(found != newAudio_.end() && newAudioShown(picked.id) ? found->second.warning : juce::String());
@@ -662,7 +665,7 @@ void SongEditorPage::paint(juce::Graphics& g) {
     g.setColour(theme::hairline);
     g.fillRect(bar_.getX(), bar_.getBottom() - 1, bar_.getWidth(), 1);
     statusUndo_ = paintEditorFooter(g, footer_, {state_.footerBar, state_.footerTime, state_.solo, state_.saved, state_.saveFailed,
-                                                 mixerKeyHints(), status_.words, status_.ok, status_.undo && editable()});
+                                                 mixerKeyHints(), status_.words, status_.ok, statusUndoShown()});
 }
 
 bool SongEditorPage::keyPressed(const juce::KeyPress& key) {

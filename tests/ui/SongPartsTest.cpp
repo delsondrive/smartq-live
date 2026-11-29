@@ -5,6 +5,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "model/JsonObject.h"
 #include "tests/support/DemoSession.h"
 #include "tests/support/Pixels.h"
 #include "tests/support/Signals.h"
@@ -143,16 +144,18 @@ TEST_CASE("Del asks to remove the selected part, and yes removes it", "[songpart
     REQUIRE(asks == 1);
     CHECK(asked.title == "Remove Keys from First Light?");
     CHECK(asked.message == "Undo brings it back.");
-    answer(false);
-    CHECK(partNamed(s, songId, "Keys") != nullptr);
-
-    // The card's Remove asks the same.
-    page.inspector().partCard().removeButton().onClick();
-    REQUIRE(asks == 2);
-    CHECK(asked.message == "Undo brings it back.");
     answer(true);
     CHECK(partNamed(s, songId, "Keys") == nullptr);
     REQUIRE(s.commands().undo().ok);
+    CHECK(partNamed(s, songId, "Keys") != nullptr);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(50);   // the page hears of it
+
+    // The card's Remove asks the same; no keeps the part.
+    page.timeline().select({EditorSelection::Kind::Part, {}, keysId});
+    page.inspector().partCard().removeButton().onClick();
+    REQUIRE(asks == 2);
+    CHECK(asked.message == "Undo brings it back.");
+    answer(false);
     CHECK(partNamed(s, songId, "Keys") != nullptr);
 }
 
@@ -179,6 +182,7 @@ TEST_CASE("a replaced part says so in the status line, with Undo, and its track 
     CHECK(page.statusMessage().startsWith(juce::String::fromUTF8("Keys now plays \xe2\x80\x9c")));   // it stays
     CHECK(page.inspector().partCard().state().fileFacts.startsWith("Stereo" + kMiddle));
     CHECK(laneOf(page, keysId)->subtitle() == "NEW AUDIO");
+    CHECK(page.statusUndoShown());
     CHECK(childrenInside(page));
 
     // Its Undo undoes the replace, and the message goes with the change.
@@ -223,4 +227,54 @@ TEST_CASE("in Show mode Del does nothing and the Part card has no buttons", "[so
     CHECK_FALSE(page.newAudioShown(keysId));
     auto image = snapshot(page, 1280, 698);
     CHECK(childrenInside(page));
+}
+
+TEST_CASE("the status line's Undo goes once anything else has been done", "[songparts]") {
+    DemoSession d; auto& s = *d.session; TempDir files;
+    ScopedLook look;
+    const auto songId = songNamed(s, "First Light");
+    const auto lowTide = songNamed(s, "Low Tide");
+    const auto keysId = partNamed(s, songId, "Keys")->id;
+    const auto source = writeSine(files.dir().getChildFile("Keys v2.wav"), 48000.0, 2, 5.0, 330.0, 0.3f);
+    SongEditorPage page(s);
+    page.openSong(songId);
+    page.setBounds(0, 0, 1280, 698);
+    page.replaceAudio(keysId, source);
+    pumpUntil([&] { return page.statusMessage().isNotEmpty(); });
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+    const auto replaced = partNamed(s, songId, "Keys")->file;
+    CHECK(page.statusUndoShown());
+
+    // A change to another song (as from another page, while this one is hidden) leaves this song as it was, so the
+    // message stays, but its Undo would now undo that change: it goes, and undoFromStatus does nothing.
+    page.setVisible(false);
+    REQUIRE(s.commands().run("song.setInfo", model::jsonObject({{"songId", lowTide}, {"title", "Ebb"}})).ok);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+    page.setVisible(true);
+    CHECK(page.statusMessage().isNotEmpty());
+    CHECK_FALSE(page.statusUndoShown());
+    page.undoFromStatus();
+    CHECK(s.model().song(lowTide)->title == "Ebb");
+    CHECK(partNamed(s, songId, "Keys")->file == replaced);
+}
+
+TEST_CASE("the Part card says the file is missing once the page finds it gone", "[songparts]") {
+    DemoSession d; auto& s = *d.session;
+    ScopedLook look;
+    const auto songId = songNamed(s, "First Light");
+    const auto* keys = partNamed(s, songId, "Keys");
+    const auto keysId = keys->id;
+    const auto file = s.folder().audioFile(*s.model().song(songId), *keys);
+    SongEditorPage page(s);
+    page.openSong(songId);
+    page.setBounds(0, 0, 1280, 698);
+    page.timeline().select({EditorSelection::Kind::Part, {}, keysId});
+    REQUIRE_FALSE(page.inspector().partCard().state().missing);
+    REQUIRE(file.deleteFile());
+    // The page looks for missing files when the song changes: the card follows it, with the same part still selected.
+    REQUIRE(s.commands().run("song.setInfo", model::jsonObject({{"songId", songId}, {"key", "E"}})).ok);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+    REQUIRE(page.timeline().selection().id == keysId);
+    CHECK(page.inspector().partCard().state().missing);
+    CHECK(page.inspector().partCard().state().fileFacts == "The audio file is missing");
 }

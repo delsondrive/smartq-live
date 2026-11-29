@@ -152,3 +152,18 @@ TEST_CASE("a step can carry its own words for the undo tip", "[commands]") {
     c.redo();
     CHECK(c.undoWords() == "rename it");
 }
+
+TEST_CASE("every run, undo and redo that changes something, and a history clear, is counted", "[commands]") {
+    BandModel m; m.editBand().name = "Old"; CommandLayer c(m); addRename(c);
+    const auto start = c.changeCount();
+    CHECK(c.run("test.rename", params({{"name", "New"}})).ok);
+    CHECK(c.changeCount() == start + 1);
+    CHECK_FALSE(c.run("test.rename", params({{"name", ""}})).ok);   // refused: nothing changed
+    CHECK(c.changeCount() == start + 1);
+    CHECK(c.undo().ok);
+    CHECK(c.changeCount() == start + 2);
+    CHECK(c.redo().ok);
+    CHECK(c.changeCount() == start + 3);
+    c.clearHistory();
+    CHECK(c.changeCount() == start + 4);
+}

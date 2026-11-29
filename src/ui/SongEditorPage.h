@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -111,6 +112,7 @@ public:
     // the open song changes again, or another song is opened.
     juce::String statusMessage() const { return status_.words; }
     bool newAudioShown(const juce::String& partId) const;         // its track says "NEW AUDIO": replaced, until another song
+    bool statusUndoShown() const;                                 // the status line offers "Undo": its step is still the last
     void undoFromStatus();                                        // the status line's "Undo"
 
     // A yes-or-no question (the part's removal). Unset, it is a message box over the page; a test answers it here.
@@ -132,6 +134,8 @@ public:
     void visibilityChanged() override;
     bool keyPressed(const juce::KeyPress&) override;
     void mouseDown(const juce::MouseEvent&) override;            // the status line's "Undo"
+    void mouseMove(const juce::MouseEvent&) override;            // a pointing hand over it
+    void mouseExit(const juce::MouseEvent&) override;
 
 private:
     class SongsBody;
@@ -209,6 +213,7 @@ private:
     struct Status {
         juce::String words, songId;
         bool ok = true, undo = false;
+        std::uint64_t mark = 0;                                   // commands().changeCount() then: Undo only while it is the same
         std::optional<model::SongDoc> after;                      // the song as it was when it was said: it goes when that changes
     } status_;
     struct NewAudio { juce::String file, warning; };              // the part's file after the replace; "It's 7 s longer…"
