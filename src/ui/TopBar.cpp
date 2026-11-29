@@ -52,6 +52,9 @@ const juce::StringArray& tabNames() {
 // What an undo would take back, in the words the tip uses.
 juce::String undoWords(const juce::String& command) {
     if (command == "band.rename") return "rename the band";
+    if (command == "part.add") return "add parts";
+    if (command == "part.setFile") return "replace a part's audio";
+    if (command == "part.remove") return "remove a part";
     if (command.startsWith("part.")) return "change a part";
     if (command == "mix.setPan") return "change a pan";
     if (command == "mix.setLevel" || command.startsWith("output.")) return "change the routing";

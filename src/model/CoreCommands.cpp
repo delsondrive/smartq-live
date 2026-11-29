@@ -214,10 +214,38 @@ void registerCoreCommands(CommandLayer& layer) {
         if (p.given("pan")) part.pan = p.whole("pan", kMinPan, kMaxPan);
         return CommandResult::success();
     });
+    add("part.add", [](BandModel& m, const Params& p) {
+        auto& song = songOf(m, p);
+        PartDoc part; part.id = newId(); part.name = p.text("name");
+        auto& role = roleOf(m, p.id("roleId"));
+        if (role.kind != RoleKind::Part) refuse(role.name + " can't be used for a part.");
+        part.roleId = role.id;
+        part.file = p.text("file");
+        if (! isPathInsideFolder(part.file)) refuse("The audio file must be in the song's folder.");
+        part.channels = p.whole("channels", 1, 2);
+        const double seconds = p.number("seconds", 0.0, 1.0e9);
+        if (song.parts.size() >= (size_t) engine::kMaxParts) refuse("A song can have up to " + String(engine::kMaxParts) + " parts.");
+        auto id = part.id;
+        song.parts.push_back(std::move(part));
+        song.lengthSeconds = std::max(song.lengthSeconds, seconds);
+        return CommandResult::success(id);
+    });
+    add("part.setFile", [](BandModel& m, const Params& p) {
+        auto& song = songOf(m, p);
+        auto& part = partOf(song, p);
+        const auto file = p.text("file");
+        if (! isPathInsideFolder(file)) refuse("The audio file must be in the song's folder.");
+        const int channels = p.whole("channels", 1, 2);
+        const double seconds = p.number("seconds", 0.0, 1.0e9);
+        part.file = file; part.channels = channels;
+        song.lengthSeconds = std::max(song.lengthSeconds, seconds);
+        return CommandResult::success();
+    });
     add("part.remove", [](BandModel& m, const Params& p) {
         auto& song = songOf(m, p);
         const auto id = partOf(song, p).id;
         eraseIf(song.parts, [&](const PartDoc& d) { return d.id == id; });
+        song.automation.erase(id);
         return CommandResult::success();
     });
 
