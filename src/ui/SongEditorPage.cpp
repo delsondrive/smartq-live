@@ -315,6 +315,8 @@ SongEditorPage::SongEditorPage(app::Session& session)
     inspector_.onSelect = [this](EditorSelection picked) { timeline_.select(std::move(picked)); };
     inspector_.onBarOne = [this](double seconds) { setBarOneSeconds(seconds); };
     inspector_.onBarOneAtCursor = [this] { setBarOneAtCursor(); };
+    inspector_.onReplaceAudio = [this](const juce::String& partId) { chooseReplacement(partId); };
+    inspector_.onRemovePart = [this](const juce::String& partId) { askRemovePart(partId); };
     inspector_.onClick = [this](bool on, const juce::String& sound, int subdivision, bool accent) {
         setClick(on, sound, subdivision, accent);
     };
@@ -386,7 +388,9 @@ double SongEditorPage::cursorSeconds() const { return timeline_.cursorSeconds();
 
 void SongEditorPage::openSong(const juce::String& songId) {
     const auto* song = session_.model().song(songId);
-    songId_ = song != nullptr ? songId : juce::String();
+    const auto next = song != nullptr ? songId : juce::String();
+    if (next != songId_) clearParts();                            // the status line and "NEW AUDIO" are the song's
+    songId_ = next;
     if (bpmEditor_.isVisible()) bpmEditor_.setVisible(false);
     tapTempo_ = {};
     timeline_.setSong(songId_);                                   // the cursor at the song's start
@@ -416,7 +420,13 @@ void SongEditorPage::refresh(bool force) {
     }
     fresh_ = true;
     const auto* doc = session_.model().song(songId_);
-    if (doc == nullptr) songId_.clear();                          // removed from the band: the empty state
+    if (doc == nullptr && songId_.isNotEmpty()) {                // removed from the band: the empty state
+        songId_.clear();
+        clearParts();
+    }
+    // The status line says what was done until the song changes again.
+    if (status_.words.isNotEmpty() && (doc == nullptr || status_.songId != songId_ || !status_.after || !(*status_.after == *doc)))
+        setStatus({}, true, false);
 
     timeline_.followPlayhead();                                   // while this song plays, the cursor is the playhead
     auto loaded = session_.cache().loaded(songId_);
@@ -474,7 +484,10 @@ void SongEditorPage::buildLanes() {
     for (const auto& part : state_.parts) parts.push_back(part.partId);
     auto devices = songId_.isNotEmpty() ? midiLaneDevices(session_, songId_) : std::vector<juce::String>();
     if (songId_ == laneSong_ && parts == laneParts_ && devices == laneDevices_) {
-        for (std::size_t i = 0; i < partLanes_.size() && i < state_.parts.size(); ++i) partLanes_[i]->setMissing(state_.parts[i].missing);
+        for (std::size_t i = 0; i < partLanes_.size() && i < state_.parts.size(); ++i) {
+            partLanes_[i]->setMissing(state_.parts[i].missing);
+            partLanes_[i]->setNewAudio(newAudioShown(state_.parts[i].partId));
+        }
         return;
     }
     if (songId_ != laneSong_) timeline_.setSong(songId_);
@@ -495,6 +508,9 @@ void SongEditorPage::buildLanes() {
         for (const auto& part : state_.parts) {
             auto lane = std::make_unique<PartLane>(session_, songId_, part.partId);
             lane->setMissing(part.missing);
+            lane->setNewAudio(newAudioShown(part.partId));
+            lane->onReplaceAudio = [this](const juce::String& partId) { chooseReplacement(partId); };
+            lane->onRemove = [this](const juce::String& partId) { askRemovePart(partId); };
             partLanes_.push_back(lane.get());
             lanes.push_back(std::move(lane));
         }
@@ -504,8 +520,16 @@ void SongEditorPage::buildLanes() {
 }
 
 void SongEditorPage::showInspector() {
-    if (!inspector_.show(songId_, timeline_.selection(), tempoLane_, editable()))
+    const auto& picked = timeline_.selection();
+    if (!inspector_.show(songId_, picked, tempoLane_, editable())) {
         timeline_.select({});                                     // undone away: nothing is selected (and this runs again)
+        return;
+    }
+    if (picked.kind != EditorSelection::Kind::Part) return;
+    // After a replace that made the song longer, the PART card says so too.
+    const auto found = newAudio_.find(picked.id);
+    inspector_.partCard().setWarning(found != newAudio_.end() && newAudioShown(picked.id) ? found->second.warning : juce::String());
+    inspector_.resized();
 }
 
 void SongEditorPage::updateControls() {
@@ -617,6 +641,7 @@ void SongEditorPage::resized() {
 }
 
 void SongEditorPage::paint(juce::Graphics& g) {
+    statusUndo_ = {};
     // The song list's column.
     g.setColour(juce::Colours::black.withAlpha(0.15f));
     g.fillRect(songsColumn_);
@@ -636,8 +661,8 @@ void SongEditorPage::paint(juce::Graphics& g) {
     // The bar's border, and the footer (EditorFooter): where the cursor is, the key hints, the solo and how the save went.
     g.setColour(theme::hairline);
     g.fillRect(bar_.getX(), bar_.getBottom() - 1, bar_.getWidth(), 1);
-    paintEditorFooter(g, footer_, {state_.footerBar, state_.footerTime, state_.solo, state_.saved, state_.saveFailed,
-                                   mixerKeyHints()});
+    statusUndo_ = paintEditorFooter(g, footer_, {state_.footerBar, state_.footerTime, state_.solo, state_.saved, state_.saveFailed,
+                                                 mixerKeyHints(), status_.words, status_.ok, status_.undo && editable()});
 }
 
 bool SongEditorPage::keyPressed(const juce::KeyPress& key) {
@@ -646,7 +671,14 @@ bool SongEditorPage::keyPressed(const juce::KeyPress& key) {
         togglePlay();
         return true;
     }
-    if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey) return timeline_.removeSelected();
+    if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey) {
+        if (timeline_.removeSelected()) return true;
+        // A part's track selected, with the tracks holding the keys: asked first, as its menu's "Remove part…".
+        const auto& picked = timeline_.selection();
+        if (picked.kind != EditorSelection::Kind::Part || dock_.mixer().hasKeys() || partsWindow_ != nullptr) return false;
+        askRemovePart(picked.id);
+        return true;
+    }
     return false;                                                // Ctrl+Z and the redo keys: AppShell, for every Edit page
 }
 

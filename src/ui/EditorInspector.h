@@ -9,6 +9,7 @@
 
 #include "app/Session.h"
 #include "ui/MarkerInspector.h"
+#include "ui/PartCard.h"
 #include "ui/QuickActions.h"
 #include "ui/SectionInspector.h"
 #include "ui/TempoLane.h"
@@ -37,7 +38,8 @@ struct ClickSoundChoice {
 ClickSoundChoice makeClickSoundChoice(const juce::String& sound, const juce::StringArray& bandSounds);
 
 // The Song editor's right-hand column (the mockup's .insp, 290 px), its cards stacked from the top with 10 px between them:
-// the MarkerInspector while a change is selected (scrolling when it is taller than the room it has); else TEMPO while a
+// the MarkerInspector while a change is selected (scrolling when it is taller than the room it has); else PART at the top
+// while a part's track is selected (its Replace audio… and Remove reported through onReplaceAudio and onRemovePart), TEMPO while a
 // tempo point is selected, SECTION while a section is or CUE while a cue is, then SONG ("Bar 1 starts at", "Set to the
 // cursor") and CLICK (On, Sound, Subdivision, Accent the first beat). The Sound's "Import a sound…" asks for a file and
 // brings it in with Session::importClickSound, then chooses it. QUICK ACTIONS comes straight under the change's or
@@ -60,7 +62,10 @@ public:
     std::function<void(double seconds)> onBarOne;                 // "Bar 1 starts at", typed
     std::function<void()> onBarOneAtCursor;                       // "Set to the cursor"
     std::function<void(bool on, const juce::String& sound, int subdivision, bool accentFirstBeat)> onClick;
+    std::function<void(const juce::String& partId)> onReplaceAudio;   // the PART card's "Replace audio…"
+    std::function<void(const juce::String& partId)> onRemovePart;     // its "Remove"
 
+    PartCard& partCard() { return partCard_; }                    // for tests, and the page's warning after a replace
     const SectionCard& sectionCard() const { return sectionCard_; }   // for tests
     SectionCard& sectionCard() { return sectionCard_; }
     CueCard& cueCard() { return cueCard_; }
@@ -81,6 +86,7 @@ private:
 
     app::Session& session_;
     SongCardValues values_;
+    PartCard partCard_;
     TempoCard tempoCard_;
     MarkerInspector markerInspector_;
     juce::Viewport markerView_;                                   // the change inspector, scrolling when it is taller than its room

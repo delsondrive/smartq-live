@@ -46,7 +46,10 @@ PartLane::PartLane(app::Session& session, juce::String songId, juce::String part
     refresh();
 }
 
-juce::String PartLane::subtitle() const { return automation_.hasPoints() ? kAutomationWord : juce::String(); }
+juce::String PartLane::subtitle() const {
+    if (newAudio_) return "NEW AUDIO";
+    return automation_.hasPoints() ? kAutomationWord : juce::String();
+}
 
 void PartLane::contextChanged() { automation_.setContext(scale(), tool(), snap(), &selection()); }
 
@@ -64,6 +67,13 @@ void PartLane::readAutomation() {
 void PartLane::setMissing(bool missing) {
     if (missing == missing_) return;
     missing_ = missing;
+    repaint();
+}
+
+void PartLane::setNewAudio(bool shown) {
+    if (shown == newAudio_) return;
+    newAudio_ = shown;
+    if (auto* parent = getParentComponent()) parent->repaint();   // the header is drawn by the Timeline's body
     repaint();
 }
 
@@ -158,6 +168,36 @@ void PartLane::build() {
     }
 }
 
+// Item ids: 1 Rename…, 2 Remove part…, 3 Replace audio…, 100 + i the band's i-th part role.
+juce::PopupMenu PartLane::menu() const {
+    const auto* song = session_.model().song(songId_);
+    const model::PartDoc* part = nullptr;
+    if (song != nullptr)
+        for (const auto& p : song->parts)
+            if (p.id == partId_) part = &p;
+    const juce::String roleId = part != nullptr ? part->roleId : juce::String();
+    const bool edit = session_.mode() == app::Mode::Edit && part != nullptr;
+    juce::PopupMenu roles;
+    int index = 0;
+    for (const auto& role : session_.model().band().roles) {
+        if (role.kind != model::RoleKind::Part) continue;
+        roles.addItem(100 + index++, role.name, edit, role.id == roleId);
+    }
+    juce::PopupMenu menu;
+    menu.addItem(1, "Rename" + kEllipsis, edit);
+    menu.addSubMenu("Role", roles, edit);
+    menu.addSeparator();
+    menu.addItem(3, "Replace audio" + kEllipsis, edit);
+    menu.addSeparator();
+    juce::PopupMenu::Item remove("Remove part" + kEllipsis);
+    remove.itemID = 2;
+    remove.isEnabled = edit;
+    remove.shortcutKeyDescription = "Del";
+    remove.colour = theme::danger;
+    menu.addItem(std::move(remove));
+    return menu;
+}
+
 void PartLane::headerPressed(const juce::MouseEvent& e) {
     // The song and the part are looked up now: an undo can take either away before the page has heard.
     const auto* song = session_.model().song(songId_);
@@ -169,21 +209,12 @@ void PartLane::headerPressed(const juce::MouseEvent& e) {
     const bool wasSelected = selection().kind == EditorSelection::Kind::Part && selection().id == partId_;
     if (onSelect) onSelect({EditorSelection::Kind::Part, {}, partId_});
     if (!wasSelected && !e.mods.isPopupMenu()) return;
-    const bool edit = session_.mode() == app::Mode::Edit;
-    juce::PopupMenu roles;
     juce::StringArray roleIds;
-    for (const auto& role : session_.model().band().roles) {
-        if (role.kind != model::RoleKind::Part) continue;
-        roleIds.add(role.id);
-        roles.addItem(100 + roleIds.size() - 1, role.name, edit, role.id == part->roleId);
-    }
-    juce::PopupMenu menu;
-    menu.addItem(1, "Rename" + kEllipsis, edit);
-    menu.addSubMenu("Role", roles, edit);
-    menu.addItem(2, "Remove" + kEllipsis, edit);
-    menu.showMenuAsync(
+    for (const auto& role : session_.model().band().roles)
+        if (role.kind == model::RoleKind::Part) roleIds.add(role.id);
+    menu().showMenuAsync(
         juce::PopupMenu::Options().withTargetComponent(this).withMousePosition(),
-        [safe = juce::Component::SafePointer<PartLane>(this), name = part->name, songTitle = song->title, roleIds](int result) {
+        [safe = juce::Component::SafePointer<PartLane>(this), name = part->name, roleIds](int result) {
             if (safe == nullptr) return;
             const auto with = [safe](const char* key, const juce::var& value) {
                 auto params = jsonObject({{"songId", safe->songId_}, {"partId", safe->partId_}});
@@ -195,17 +226,9 @@ void PartLane::headerPressed(const juce::MouseEvent& e) {
                     if (safe != nullptr && newName.isNotEmpty()) safe->run(safe->session_, "part.set", with("name", newName));
                 });
             } else if (result == 2) {
-                safe->message_ = juce::AlertWindow::showScopedAsync(juce::MessageBoxOptions()
-                                                                        .withIconType(juce::MessageBoxIconType::NoIcon)
-                                                                        .withAssociatedComponent(safe.getComponent())
-                                                                        .withTitle("Remove " + name + " from " + songTitle + "?")
-                                                                        .withMessage("Undo brings it back.")
-                                                                        .withButton("Remove")
-                                                                        .withButton("Cancel"),
-                                                                    [safe, with](int answer) {
-                                                                        if (safe != nullptr && answer == 1)
-                                                                            safe->run(safe->session_, "part.remove", with(nullptr, {}));
-                                                                    });
+                if (safe->onRemove) safe->onRemove(safe->partId_);
+            } else if (result == 3) {
+                if (safe->onReplaceAudio) safe->onReplaceAudio(safe->partId_);
             } else if (result >= 100 && result - 100 < roleIds.size()) {
                 safe->run(safe->session_, "part.set", with("roleId", roleIds[result - 100]));
             }

@@ -1,0 +1,226 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <vector>
+
+#include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include "tests/support/DemoSession.h"
+#include "tests/support/Pixels.h"
+#include "tests/support/Signals.h"
+#include "tests/support/TempDir.h"
+#include "ui/EditorInspector.h"
+#include "ui/Format.h"
+#include "ui/PartCard.h"
+#include "ui/PartLanes.h"
+#include "ui/SongEditorPage.h"
+
+using namespace sqlive;
+using namespace sqlive::ui;
+using namespace sqlive::test;
+
+namespace {
+
+juce::String songNamed(const app::Session& s, const juce::String& title) {
+    for (const auto& id : s.model().songIds())
+        if (s.model().song(id)->title == title) return id;
+    return {};
+}
+
+const model::PartDoc* partNamed(const app::Session& s, const juce::String& songId, const juce::String& name) {
+    for (const auto& p : s.model().song(songId)->parts)
+        if (p.name == name) return &p;
+    return nullptr;
+}
+
+PartLane* laneOf(SongEditorPage& page, const juce::String& partId) {
+    for (const auto& lane : page.timeline().lanes())
+        if (auto* part = dynamic_cast<PartLane*>(lane.get()); part != nullptr && part->partId() == partId) return part;
+    return nullptr;
+}
+
+// The file's length as the card says it ("0:12"), read from its header here.
+juce::String lengthOf(const juce::File& file) {
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
+    REQUIRE(reader != nullptr);
+    return formatTime(static_cast<double>(reader->lengthInSamples) / reader->sampleRate);
+}
+
+template <typename Done>
+void pumpUntil(Done done) {
+    for (int i = 0; i < 200 && !done(); ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+}
+
+const juce::String kMiddle = juce::String::fromUTF8(" \xc2\xb7 ");   // " · "
+
+}  // namespace
+
+TEST_CASE("selecting a part's track shows its Part card at the top of the inspector", "[songparts]") {
+    DemoSession d; auto& s = *d.session;
+    ScopedLook look;
+    const auto songId = songNamed(s, "First Light");
+    const auto* keys = partNamed(s, songId, "Keys");
+    REQUIRE(keys != nullptr);
+    const auto keysId = keys->id;
+    const auto file = s.folder().audioFile(*s.model().song(songId), *keys);
+
+    SongEditorPage page(s);
+    page.openSong(songId);
+    page.setBounds(0, 0, 1280, 698);
+    CHECK_FALSE(page.inspector().partCard().isVisible());
+    page.timeline().select({EditorSelection::Kind::Part, {}, keysId});
+    auto& card = page.inspector().partCard();
+    CHECK(card.isVisible());
+    const auto& state = card.state();
+    CHECK(state.title == "PART" + kMiddle + "KEYS");
+    CHECK(state.name == "Keys");
+    CHECK(state.roleId == keys->roleId);
+    CHECK(state.fileName == file.getFileName());
+    CHECK(state.fileFacts == "Mono" + kMiddle + lengthOf(file) + kMiddle + "48 kHz");   // the demo's parts are mono
+    CHECK_FALSE(state.missing);
+    CHECK(state.editable);
+    CHECK(card.buttonsShown());
+    CHECK(state == makePartCardState(s, songId, keysId));
+    CHECK(card.getY() < page.inspector().getHeight() / 4);         // at the top of the column
+
+    auto image = snapshot(page, 1280, 698);
+    CHECK(childrenInside(page));
+    CHECK(fractionNotBackground(image) > 0.05);
+
+    // A file that is gone says so.
+    REQUIRE(file.deleteFile());
+    const auto gone = makePartCardState(s, songId, keysId);
+    CHECK(gone.missing);
+    CHECK(gone.fileFacts == "The audio file is missing");
+}
+
+TEST_CASE("a part's menu offers Rename, Role, Replace audio and Remove part", "[songparts]") {
+    DemoSession d; auto& s = *d.session;
+    ScopedLook look;
+    const auto songId = songNamed(s, "First Light");
+    const auto keysId = partNamed(s, songId, "Keys")->id;
+    SongEditorPage page(s);
+    page.openSong(songId);
+    auto* lane = laneOf(page, keysId);
+    REQUIRE(lane != nullptr);
+    std::vector<juce::String> items;
+    juce::String removeKey;
+    const auto menu = lane->menu();
+    for (juce::PopupMenu::MenuItemIterator it(menu, false); it.next();) {
+        const auto& item = it.getItem();
+        items.push_back(item.isSeparator ? juce::String("---") : item.text);
+        if (item.text.startsWith("Remove")) removeKey = item.shortcutKeyDescription;
+    }
+    const auto dots = juce::String::fromUTF8("\xe2\x80\xa6");
+    CHECK(items == std::vector<juce::String>{"Rename" + dots, "Role", "---", "Replace audio" + dots, "---", "Remove part" + dots});
+    CHECK(removeKey == "Del");
+}
+
+TEST_CASE("Del asks to remove the selected part, and yes removes it", "[songparts]") {
+    DemoSession d; auto& s = *d.session;
+    ScopedLook look;
+    const auto songId = songNamed(s, "First Light");
+    const auto keysId = partNamed(s, songId, "Keys")->id;
+    SongEditorPage page(s);
+    page.openSong(songId);
+    page.setBounds(0, 0, 1280, 698);
+
+    SongEditorPage::Question asked;
+    std::function<void(bool)> answer;
+    int asks = 0;
+    page.askHook = [&](const SongEditorPage::Question& q, std::function<void(bool)> a) {
+        ++asks;
+        asked = q;
+        answer = std::move(a);
+    };
+    CHECK_FALSE(page.keyPressed(juce::KeyPress(juce::KeyPress::deleteKey)));   // nothing selected: nothing to ask
+    CHECK(asks == 0);
+
+    page.timeline().select({EditorSelection::Kind::Part, {}, keysId});
+    CHECK(page.keyPressed(juce::KeyPress(juce::KeyPress::deleteKey)));
+    REQUIRE(asks == 1);
+    CHECK(asked.title == "Remove Keys from First Light?");
+    CHECK(asked.message == "Undo brings it back.");
+    answer(false);
+    CHECK(partNamed(s, songId, "Keys") != nullptr);
+
+    // The card's Remove asks the same.
+    page.inspector().partCard().removeButton().onClick();
+    REQUIRE(asks == 2);
+    CHECK(asked.message == "Undo brings it back.");
+    answer(true);
+    CHECK(partNamed(s, songId, "Keys") == nullptr);
+    REQUIRE(s.commands().undo().ok);
+    CHECK(partNamed(s, songId, "Keys") != nullptr);
+}
+
+TEST_CASE("a replaced part says so in the status line, with Undo, and its track says NEW AUDIO", "[songparts]") {
+    DemoSession d; auto& s = *d.session; TempDir files;
+    ScopedLook look;
+    const auto songId = songNamed(s, "First Light");
+    const auto keysId = partNamed(s, songId, "Keys")->id;
+    const auto oldFile = partNamed(s, songId, "Keys")->file;
+    const auto source = writeSine(files.dir().getChildFile("Keys v2.wav"), 48000.0, 2, 5.0, 330.0, 0.3f);
+    SongEditorPage page(s);
+    page.openSong(songId);
+    page.setBounds(0, 0, 1280, 698);
+    page.timeline().select({EditorSelection::Kind::Part, {}, keysId});
+    CHECK(page.statusMessage().isEmpty());
+    CHECK_FALSE(page.newAudioShown(keysId));
+
+    page.replaceAudio(keysId, source);
+    pumpUntil([&] { return page.statusMessage().isNotEmpty(); });
+    CHECK(page.statusMessage().startsWith(juce::String::fromUTF8("Keys now plays \xe2\x80\x9c")));
+    CHECK(page.newAudioShown(keysId));
+    CHECK(partNamed(s, songId, "Keys")->file != oldFile);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(100);   // the page hears of the change; the window closes
+    CHECK(page.statusMessage().startsWith(juce::String::fromUTF8("Keys now plays \xe2\x80\x9c")));   // it stays
+    CHECK(page.inspector().partCard().state().fileFacts.startsWith("Stereo" + kMiddle));
+    CHECK(laneOf(page, keysId)->subtitle() == "NEW AUDIO");
+    CHECK(childrenInside(page));
+
+    // Its Undo undoes the replace, and the message goes with the change.
+    page.undoFromStatus();
+    CHECK(partNamed(s, songId, "Keys")->file == oldFile);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+    CHECK(page.statusMessage().isEmpty());
+
+    // Opening another song clears the message and the label.
+    page.replaceAudio(keysId, source);
+    pumpUntil([&] { return page.statusMessage().isNotEmpty(); });
+    REQUIRE(page.newAudioShown(keysId));
+    page.openSong(songNamed(s, "Low Tide"));
+    CHECK(page.statusMessage().isEmpty());
+    CHECK_FALSE(page.newAudioShown(keysId));
+}
+
+TEST_CASE("in Show mode Del does nothing and the Part card has no buttons", "[songparts]") {
+    DemoSession d; auto& s = *d.session; TempDir files;
+    ScopedLook look;
+    const auto songId = songNamed(s, "First Light");
+    const auto keysId = partNamed(s, songId, "Keys")->id;
+    SongEditorPage page(s);
+    page.openSong(songId);
+    page.setBounds(0, 0, 1280, 698);
+    int asks = 0;
+    page.askHook = [&](const SongEditorPage::Question&, std::function<void(bool)>) { ++asks; };
+    s.enterShow();
+    REQUIRE(s.mode() == app::Mode::Show);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+    page.timeline().select({EditorSelection::Kind::Part, {}, keysId});
+    auto& card = page.inspector().partCard();
+    CHECK(card.isVisible());
+    CHECK_FALSE(card.state().editable);
+    CHECK_FALSE(card.buttonsShown());
+    CHECK_FALSE(page.keyPressed(juce::KeyPress(juce::KeyPress::deleteKey)));
+    page.askRemovePart(keysId);
+    CHECK(asks == 0);
+    CHECK(partNamed(s, songId, "Keys") != nullptr);
+    page.replaceAudio(keysId, writeSine(files.dir().getChildFile("Keys v2.wav"), 48000.0, 2, 2.0, 330.0, 0.3f));
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
+    CHECK_FALSE(page.newAudioShown(keysId));
+    auto image = snapshot(page, 1280, 698);
+    CHECK(childrenInside(page));
+}

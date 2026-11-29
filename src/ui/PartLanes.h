@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -19,8 +20,8 @@ namespace sqlive::ui {
 // The part's AutomationOverlay lies over the waveform's area; with automation the header's subtitle is "automation", in
 // mint. While the song loads it says how far; a file that is missing (as the page found on disk, setMissing) or couldn't
 // be read says so in caution. A press on the header selects the part's track (EditorSelection::Kind::Part, marked by the
-// Timeline); a right-click, or a press on the track already selected, opens the part's menu: Rename…, Role and Remove…,
-// each a command, in Edit mode only.
+// Timeline); a right-click, or a press on the track already selected, opens its menu (menu()): Rename… and Role ▸ are
+// commands, Replace audio… and Remove part… the page's, in Edit mode only. After a replace the subtitle is "NEW AUDIO".
 class PartLane : public Lane {
 public:
     static constexpr int height = 44, waveInset = 4;
@@ -29,13 +30,18 @@ public:
 
     juce::String title() const override { return name_; }
     juce::String subtitle() const override;
-    bool subtitleInMint() const override { return automation_.hasPoints(); }
+    bool subtitleInMint() const override { return newAudio_ || automation_.hasPoints(); }
     juce::Colour dot() const override { return colour_; }
     int laneHeight() const override { return height; }
     bool removeSelected() override { return automation_.removeSelected(); }
     void refresh() override;
     void headerPressed(const juce::MouseEvent&) override;
     void setMissing(bool);
+    void setNewAudio(bool);                                       // the header says "NEW AUDIO", in mint, after a replace
+    // The part's menu: Rename…, Role ▸, Replace audio… and Remove part… ("Del"), between separators; disabled outside
+    // Edit mode. Replace audio… and Remove part… are the page's (onReplaceAudio, onRemove), which ask first.
+    juce::PopupMenu menu() const;
+    std::function<void(const juce::String& partId)> onReplaceAudio, onRemove;
     juce::String partId() const override { return partId_; }
     AutomationOverlay& automation() { return automation_; }
 
@@ -52,7 +58,7 @@ private:
     const juce::String songId_, partId_;
     juce::String name_;
     juce::Colour colour_;
-    bool missing_ = false, loading_ = false;
+    bool missing_ = false, loading_ = false, newAudio_ = false;
     double progress_ = 0.0, barOne_ = 0.0;
     std::shared_ptr<const app::LoadedSong> loaded_;
     bool built_ = false;

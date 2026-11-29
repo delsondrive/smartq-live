@@ -51,7 +51,14 @@ ClickSoundChoice makeClickSoundChoice(const juce::String& sound, const juce::Str
 }
 
 EditorInspector::EditorInspector(app::Session& session)
-    : session_(session), markerInspector_(session), sectionCard_(session), cueCard_(session), quickActions_(session), jumpCard_(session) {
+    : session_(session), partCard_(session), markerInspector_(session), sectionCard_(session), cueCard_(session), quickActions_(session), jumpCard_(session) {
+    partCard_.onReplace = [this] {
+        if (onReplaceAudio) onReplaceAudio(partCard_.state().visible ? partCard_.partId() : juce::String());
+    };
+    partCard_.onRemove = [this] {
+        if (onRemovePart) onRemovePart(partCard_.state().visible ? partCard_.partId() : juce::String());
+    };
+    addChildComponent(partCard_);
     addChildComponent(tempoCard_);
     markerInspector_.onSelect = [this](EditorSelection picked) {
         if (onSelect) onSelect(std::move(picked));
@@ -121,13 +128,16 @@ bool EditorInspector::show(const juce::String& songId, const EditorSelection& pi
         return lane != song->automation.end() && picked.index >= 0 && picked.index < static_cast<int>(lane->second.size());
     };
     const bool point = picked.kind == Kind::Automation && hasPoint();
-    const auto hasPart = [&] {                                    // a part's track: the song cards, as with nothing picked
+    const auto hasPart = [&] {                                    // a part's track: the PART card, then the song cards
         const auto* song = session_.model().song(songId);
         return song != nullptr && std::any_of(song->parts.begin(), song->parts.end(), [&](const auto& p) { return p.id == picked.id; });
     };
     if ((picked.kind == Kind::Part && !hasPart()) || (picked.kind == Kind::Tempo && !tempo) || (picked.kind == Kind::Marker && !change) || (picked.kind == Kind::Section && !section)
         || (picked.kind == Kind::Cue && !cue) || (picked.kind == Kind::Automation && !point))
         return false;
+    const bool part = picked.kind == Kind::Part;
+    partCard_.show(songId, part ? picked.id : juce::String(), editable);
+    partCard_.setVisible(part);
     tempoCard_.show(tempo ? tempoLane : nullptr, picked.index, editable);
     tempoCard_.setVisible(tempo);
     sectionCard_.setVisible(section);
@@ -198,6 +208,10 @@ void EditorInspector::resized() {
         return;
     }
     const auto rowsCard = [&](int rows) { return card(2 * kCardPadY + kCapsHeight + kCapsGap + rows * kCardRow); };
+    if (partCard_.isVisible()) {                                  // its height depends on how its note wraps
+        partCard_.setSize(column.getWidth(), partCard_.getHeight());
+        partCard_.setBounds(card(partCard_.idealHeight()));
+    }
     if (tempoCard_.isVisible()) tempoCard_.setBounds(card(tempoCard_.idealHeight()));
     if (sectionCard_.isVisible()) sectionCard_.setBounds(card(sectionCard_.idealHeight()));
     if (cueCard_.isVisible()) cueCard_.setBounds(card(cueCard_.idealHeight()));

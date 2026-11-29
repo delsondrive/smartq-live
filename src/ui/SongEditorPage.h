@@ -2,6 +2,7 @@
 
 #include <array>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -61,17 +62,18 @@ SongEditorState makeSongEditorState(const app::Session&, const juce::String& son
 // "▶ Play from the cursor", "▶ Play as arranged") (the tools go to a second row when the window is too narrow for one).
 // Under that, the ArrangementRow. The Timeline: the Tempo lane, the SectionsLane, the CuesLane, a MidiLane per device
 // (midiLaneDevices: the band's, then any the song still has changes for), one PartLane per part (a click on its name
-// selects its track; a right-click: Rename, Role, Remove) and the ClickLane, the parts and the click each with its
+// selects its track; a right-click: Rename…, Role, Replace audio…, Remove part…) and the ClickLane, the parts and the click each with its
 // AutomationOverlay, under the BARS ruler, with the white cursor line (moved by a click or drag on the ruler or a lane's
 // empty space, snapped as the snap says; Alt for no snap), which follows the playhead while the song plays. Under the
 // tracks, the EditorMixerDock: the mixer on This song, its selection linked with the tracks'. Right (290 px): the
 // EditorInspector (the change inspector, or TEMPO, SECTION or CUE, then SONG and CLICK; QUICK ACTIONS; and WHEN A SECTION
 // IS CHOSEN LIVE). Footer (EditorFooter): where the cursor is, the key hints (the mixer's while it has the keyboard),
-// the soloed parts in caution and how the save went. With no song open: "Choose a song on the left, or add one." and
+// the soloed parts in caution and how the save went; after a replace or an add, the status line's message, with Undo, in
+// place of the key hints. With no song open: "Choose a song on the left, or add one." and
 // "+ New song".
 //
 // Every edit is a command (Session::commands()), and only in Edit mode. Space (Edit mode) plays from the cursor or stops;
-// Delete removes what is selected.
+// Delete removes what is selected (a part's track, while the tracks hold the keys: asked first).
 // The page refreshes on Session::changes() while it is visible, and when it is shown again.
 class SongEditorPage : public juce::Component, public juce::DragAndDropContainer, private juce::ChangeListener {
 public:
@@ -98,6 +100,23 @@ public:
     void togglePlay();                                            // plays this song from the cursor, or stops
     void playAsArranged();                                        // from the start, as the arrangement row shows it
 
+    // The song's parts (the song-parts mockup), in Edit mode only (SongEditorParts.cpp). The windows open over the app on a
+    // Veil, one at a time; nothing else can be changed while one is open.
+    void replaceAudio(const juce::String& partId, const juce::File&);   // the Replacing window, converting that file
+    void chooseReplacement(const juce::String& partId);           // a FileChooser for one audio file, then replaceAudio
+    void askRemovePart(const juce::String& partId);               // "Remove <part> from <song>?" "Undo brings it back."
+    void addParts(const juce::Array<juce::File>&);                // the Add parts window for those files
+    void chooseFilesToAdd();                                      // a FileChooser for audio files, then addParts
+    // The footer's sentence after a replace or an add (or why a replace couldn't be done); "" when none. It stays until
+    // the open song changes again, or another song is opened.
+    juce::String statusMessage() const { return status_.words; }
+    bool newAudioShown(const juce::String& partId) const;         // its track says "NEW AUDIO": replaced, until another song
+    void undoFromStatus();                                        // the status line's "Undo"
+
+    // A yes-or-no question (the part's removal). Unset, it is a message box over the page; a test answers it here.
+    struct Question { juce::String title, message, yes; };
+    std::function<void(const Question&, std::function<void(bool yes)> answer)> askHook;
+
     const SongEditorState& state() const { return state_; }
     ArrangementRow& arrangementRow() { return arrangementRow_; }  // for tests and the screenshots
     EditorInspector& inspector() { return inspector_; }           // for tests: the right-hand column
@@ -112,6 +131,7 @@ public:
     void resized() override;
     void visibilityChanged() override;
     bool keyPressed(const juce::KeyPress&) override;
+    void mouseDown(const juce::MouseEvent&) override;            // the status line's "Undo"
 
 private:
     class SongsBody;
@@ -138,6 +158,13 @@ private:
     void showKeyMenu();
     void showCountInMenu();
     void showPlayMenu();                                          // "▶ Play from the cursor" and "▶ Play as arranged"
+
+    // The parts' (SongEditorParts.cpp).
+    void ask(const Question&, std::function<void(bool yes)>);
+    void setStatus(const juce::String& words, bool ok, bool undo);
+    void clearParts();                                            // another song: no message, no "NEW AUDIO"
+    void closePartsWindow();                                      // hidden now, deleted once the call that asked has returned
+    void openPartsWindow(std::unique_ptr<juce::Component> dialog, int width, std::function<int()> height);
 
     app::Session& session_;
     SongEditorState state_;
@@ -177,6 +204,17 @@ private:
     juce::ScopedMessageBox dialog_;
     std::unique_ptr<juce::FileChooser> chooser_;
     std::unique_ptr<Veil> midiImport_;                            // the MIDI import dialog while it is open
+
+    // The parts'.
+    struct Status {
+        juce::String words, songId;
+        bool ok = true, undo = false;
+        std::optional<model::SongDoc> after;                      // the song as it was when it was said: it goes when that changes
+    } status_;
+    struct NewAudio { juce::String file, warning; };              // the part's file after the replace; "It's 7 s longer…"
+    std::map<juce::String, NewAudio> newAudio_;                   // by part id
+    juce::Rectangle<int> statusUndo_;                             // where the footer drew "Undo"
+    std::unique_ptr<Veil> partsWindow_, closedWindow_;            // the Add parts or Replacing window; one just closed
 };
 
 }  // namespace sqlive::ui
