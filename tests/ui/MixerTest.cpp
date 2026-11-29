@@ -70,12 +70,12 @@ TEST_CASE("the mixer shows the song's levels, or one output's mix", "[mixer]") {
     CHECK(here.strips[1].name == "Cues");  CHECK(here.strips[1].target.kind == LevelTarget::Kind::BandCues);
     CHECK(here.strips[1].value == "-9.0");
     CHECK(here.strips[2].name == "Keys");  CHECK(here.strips[2].canMute);  CHECK(here.strips[2].value == formatStripDb(song.parts[0].gainDb));
-    CHECK(here.panelTitle == "THIS SONG");
+    CHECK(here.panelLabel.isEmpty());  CHECK(here.panelText.isEmpty());   // no header line on "This song"
     auto output = makeMixerState(s, song.id, rig.outputs[0].id);
     CHECK(output.chosen == 1);
     CHECK(output.strips.size() == 11);                            // every role but Pad
     CHECK(output.strips[0].target.kind == LevelTarget::Kind::Mix);
-    CHECK(output.panelTitle == "HEADPHONES");  CHECK(output.panelLabel == "In-ears");  CHECK(output.panelChannels == "OUT 1/2");
+    CHECK(output.panelLabel == "In-ears");  CHECK(output.panelChannels == "OUT 1/2");
     CHECK(output.panelText == "This mix is the same in every song.");   // every role at 0 dB: nothing to point out
     s.commands().run("mix.setLevel", params({{"rigId", rig.id}, {"outputId", rig.outputs[0].id}, {"roleId", s.model().band().roles[3].id}, {"db", juce::var()}}));
     auto off = makeMixerState(s, song.id, rig.outputs[0].id);
@@ -109,7 +109,7 @@ TEST_CASE("a mixer with thirty strips still lays out", "[mixer]") {
         s.commands().run("mix.setLevel", params({{"rigId", rig.id}, {"outputId", rig.outputs[0].id}, {"roleId", role.id}, {"db", 0}}));
     REQUIRE(makeMixerState(s, d.setlist().entries[0].songId, rig.outputs[0].id).strips.size() == 35);   // Click, Cues and 33 part roles
     sqlive::test::ScopedLook look;
-    ui::MixerPage page(s);  page.openSong(d.setlist().entries[0].songId);  page.chooseOutput(rig.outputs[0].id);
+    ui::MixerPage page(s);  page.chooseOutput(rig.outputs[0].id);
     snapshot(page, 1100, 618);
     CHECK(childrenInside(page));
     auto& row = page.panel().viewport();
@@ -137,31 +137,33 @@ TEST_CASE("a mixer for sixteen outputs and thirty parts lays out at every window
     CHECK(makeMixerState(s, song.id, {}).options.size() == 17);
     CHECK(makeMixerState(s, song.id, {}).strips.size() == 32);    // Click, Cues and thirty parts
 
+    // The song's thirty parts in the Song editor's mixer; the sixteen outputs on the Outputs tab, the switch giving way
+    // to a dropdown where it doesn't fit.
     sqlive::test::ScopedLook look;
-    ui::MixerPage page(s);  page.openSong(song.id);
+    ui::MixerPanel songMix(s);  songMix.show(song.id, {});
+    ui::MixerPage page(s);  page.chooseOutput(rig.outputs[15].id);
     for (const auto& [w, h] : {std::pair{1100, 618}, std::pair{1280, 698}, std::pair{1920, 1018}}) {
-        for (const juce::String outputId : {juce::String(), rig.outputs[15].id}) {
-            INFO(w << " x " << h << ", output " << outputId);
-            page.chooseOutput(outputId);
-            snapshot(page, w, h);
-            CHECK(childrenInside(page));
-            auto& row = page.panel().viewport();
-            REQUIRE(row.getViewedComponent() != nullptr);
-            auto* body = row.getViewedComponent();
-            CHECK(body->getHeight() <= row.getMaximumVisibleHeight());   // no vertical scrolling: whole strips show
-            // The strips sit side by side, each 112 px wide, none overlapping the next.
-            std::vector<juce::Rectangle<int>> strips;
-            for (auto* child : body->getChildren()) strips.push_back(child->getBounds());
-            CHECK(strips.size() == 32);
-            for (size_t i = 0; i < strips.size(); ++i) {
-                CHECK(strips[i].getWidth() == 112);
-                if (i > 0) CHECK(strips[i].getX() >= strips[i - 1].getRight());
-            }
-            if (w < 1920) CHECK(body->getWidth() > row.getViewWidth());
-            // The header and the side panel don't overlap the strips.
-            CHECK_FALSE(page.panel().getBounds().intersects(page.sideBounds()));
-            CHECK(page.panel().getY() >= page.headerBounds().getBottom());
+        INFO(w << " x " << h);
+        snapshot(songMix, w - 32, h - 60);
+        auto& row = songMix.viewport();
+        REQUIRE(row.getViewedComponent() != nullptr);
+        auto* body = row.getViewedComponent();
+        CHECK(body->getHeight() <= row.getMaximumVisibleHeight());   // no vertical scrolling: whole strips show
+        // The strips sit side by side, each 112 px wide, none overlapping the next.
+        std::vector<juce::Rectangle<int>> strips;
+        for (auto* child : body->getChildren()) strips.push_back(child->getBounds());
+        CHECK(strips.size() == 32);
+        for (size_t i = 0; i < strips.size(); ++i) {
+            CHECK(strips[i].getWidth() == 112);
+            if (i > 0) CHECK(strips[i].getX() >= strips[i - 1].getRight());
         }
+        CHECK(body->getWidth() > row.getViewWidth());
+
+        snapshot(page, w, h);
+        CHECK(childrenInside(page));
+        CHECK(page.panel().getY() >= page.headerBounds().getBottom());   // the header doesn't overlap the strips
+        CHECK(page.panel().getRight() == w - 16);                         // no side panel: the strips take the width
+        CHECK(page.panel().state().chosen == 16);
     }
 }
 
@@ -207,29 +209,25 @@ TEST_CASE("a tick of the session with nothing new in it costs the mixer one stat
     const auto songId = d.setlist().entries[0].songId;
     sqlive::test::ScopedLook look;
     ui::MixerPage page(s);  page.setBounds(0, 0, 1280, 698);  page.setVisible(true);
-    page.openSong(songId);
+    page.chooseOutput(rig.outputs[0].id);
     s.playSong(songId, 0.0);                                      // 30 ticks a second while it plays
     s.advanceWithoutDevice(4800);
     juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
     REQUIRE(s.now().playing);
-    for (const juce::String outputId : {juce::String(), rig.outputs[0].id}) {
-        INFO("output " << outputId);
-        page.chooseOutput(outputId);
-        const int states = page.panel().statesMade(), layouts = page.layoutsDone();
-        s.changes().sendSynchronousChangeMessage();               // one tick, nothing changed
-        CHECK(page.panel().statesMade() == states + 1);
-        CHECK(page.layoutsDone() == layouts);
-    }
+    const int states = page.panel().statesMade(), layouts = page.layoutsDone();
+    s.changes().sendSynchronousChangeMessage();                   // one tick, nothing changed
+    CHECK(page.panel().statesMade() == states + 1);
+    CHECK(page.layoutsDone() == layouts);
     // The output's trim is on its own strip, which follows by itself: the page isn't laid out again for it.
-    const int layouts = page.layoutsDone();
     s.setLevel({LevelTarget::Kind::OutputTrim, {}, {}, rig.outputs[0].id, {}}, -12.5f, "trim");
     s.changes().sendSynchronousChangeMessage();
     REQUIRE(page.panel().state().outputStrip.has_value());
     CHECK(page.panel().state().outputStrip->db == std::optional<float>(-12.5f));
     CHECK(page.layoutsDone() == layouts);
-    // Something the page shows changed (a song's title: the dropdown's width follows it): it is laid out again.
-    s.commands().run("song.setInfo", params({{"songId", songId}, {"title", "A much longer title than before"}}));
+    // Something the page shows changed (the header's sentence: Keys no longer sent): it is laid out again.
+    s.commands().run("mix.setLevel", params({{"rigId", rig.id}, {"outputId", rig.outputs[0].id}, {"roleId", s.model().band().roles[3].id}, {"db", juce::var()}}));
     s.changes().sendSynchronousChangeMessage();
+    CHECK(page.headerLine().contains("no keys"));
     CHECK(page.layoutsDone() > layouts);
     s.perform(app::Action::Stop);
 }
@@ -264,10 +262,7 @@ TEST_CASE("in Show mode nothing in the mixer takes the keyboard", "[mixer]") {
     const auto songId = d.setlist().entries[0].songId;
     s.enterShow();
     sqlive::test::ScopedLook look;
-    ui::MixerPage page(s);  page.openSong(songId);
-    snapshot(page, 1280, 698);
-    CHECK_FALSE(anyTakesKeyboardFocus(page));
-    page.chooseOutput(rig.outputs[0].id);                         // strips made again, and the trim shown
+    ui::MixerPage page(s);  page.chooseOutput(rig.outputs[0].id);
     snapshot(page, 1280, 698);
     CHECK_FALSE(anyTakesKeyboardFocus(page));
     ui::MixerPanel panel(s);  panel.setCompact(true);  panel.show(songId, {});
@@ -275,17 +270,46 @@ TEST_CASE("in Show mode nothing in the mixer takes the keyboard", "[mixer]") {
     CHECK_FALSE(anyTakesKeyboardFocus(panel));
 }
 
-TEST_CASE("the mixer page is the Mixer tab and follows the song opened in the editor", "[mixer]") {
+TEST_CASE("the Outputs tab shows the rig's first output, and the next when it goes", "[mixer]") {
     DemoSession d; auto& s = *d.session;
+    const auto rigId = s.rigId();
     sqlive::test::ScopedLook look;
     ui::AppShell shell(s, nullptr);  shell.setBounds(0, 0, 1280, 760);
     ui::plugInPages(shell, s, nullptr, nullptr);
-    shell.showPage(Page::Mixer);
+    shell.showPage(Page::Outputs);
     auto* mixer = dynamic_cast<ui::MixerPage*>(shell.currentContent());
     REQUIRE(mixer != nullptr);
-    CHECK(mixer->songId().isNotEmpty());                          // some song is shown rather than nothing
-    CHECK(mixer->panel().state().strips.size() == 5);
+    const auto headphones = s.model().rig(rigId)->outputs[0].id;
+    CHECK(mixer->outputId() == headphones);                       // an output rather than nothing, with no song chosen
+    CHECK(mixer->panel().state().chosen == 1);
+    CHECK(mixer->panel().state().strips.size() == 11);            // every role but Pad
+    CHECK(mixer->headerLine() == juce::String::fromUTF8("In-ears \xc2\xb7 OUT 1/2 \xc2\xb7 This mix is the same in every song."));
     CHECK(childrenInside(*mixer));
+
+    s.commands().run("output.add", params({{"rigId", rigId}, {"name", "PA"}, {"firstChannel", 3}, {"stereo", true}, {"label", "foh"}}));
+    s.changes().sendSynchronousChangeMessage();
+    const auto pa = s.model().rig(rigId)->outputs[1].id;
+    mixer->chooseOutput(pa);
+    CHECK(mixer->panel().outputId() == pa);
+    s.commands().run("output.remove", params({{"rigId", rigId}, {"outputId", pa}}));   // the one shown goes: the first again
+    s.changes().sendSynchronousChangeMessage();
+    CHECK(mixer->outputId() == headphones);
+    CHECK(mixer->panel().state().chosen == 1);
+}
+
+TEST_CASE("with no output in the rig the Outputs tab says where to add one", "[mixer]") {
+    DemoSession d; auto& s = *d.session;
+    const auto rigId = s.rigId();
+    s.commands().run("output.remove", params({{"rigId", rigId}, {"outputId", s.model().rig(rigId)->outputs[0].id}}));
+    REQUIRE(s.model().rig(rigId)->outputs.empty());
+    sqlive::test::ScopedLook look;
+    juce::Component window;
+    ui::MixerPage page(s);  window.addAndMakeVisible(page);
+    snapshot(page, 1280, 698);
+    CHECK(page.outputId().isEmpty());
+    CHECK_FALSE(page.panel().isVisible());
+    CHECK(page.headerLine().isEmpty());
+    CHECK(hasColour(snapshot(page, 1280, 698), theme::mid, 30));   // its sentence, "No outputs yet. Add one in Setup."
 }
 
 TEST_CASE("a fader step stays quick in a band of 50 songs", "[benchmark]") {
@@ -311,7 +335,7 @@ TEST_CASE("an output's own strip shown again starts its meter from nothing", "[m
     sqlive::test::ScopedLook look;
     juce::Component window;                                       // the shell the page is on
     ui::MixerPage page(s);  window.addAndMakeVisible(page);
-    page.openSong(songId);  page.chooseOutput(rig.outputs[0].id);
+    page.chooseOutput(rig.outputs[0].id);
     snapshot(page, 1280, 698);
     const auto outputStrip = [&page]() -> ChannelStrip& {          // the output's own strip, after the roles'
         auto* strip = page.panel().stripAt(static_cast<int>(page.panel().state().strips.size()));
@@ -336,22 +360,6 @@ TEST_CASE("an output's own strip shown again starts its meter from nothing", "[m
     page.tickMeters(133.0);
     CHECK(outputStrip().meterDb(0) > -60.0f);
     s.perform(app::Action::Stop);
-}
-
-TEST_CASE("an output's side panel leaves its level and meter to its strip", "[mixer]") {
-    DemoSession d; auto& s = *d.session;
-    auto& rig = *s.model().rig(s.rigId());
-    sqlive::test::ScopedLook look;
-    juce::Component window;
-    ui::MixerPage page(s);  window.addAndMakeVisible(page);
-    page.openSong(d.setlist().entries[0].songId);
-    page.chooseOutput(rig.outputs[0].id);
-    snapshot(page, 1280, 698);
-    for (auto* child : page.getChildren()) {                      // nothing in the side box but what it draws itself
-        INFO(child->getName());
-        CHECK_FALSE((child->isVisible() && page.sideBounds().intersects(child->getBounds())));
-    }
-    REQUIRE(page.panel().state().outputStrip.has_value());        // the strip has them
 }
 
 // ---- Effects on the mixer (docs/mockups/effects.html, #mixer and #output) ------------------------------------------------
@@ -438,8 +446,6 @@ TEST_CASE("the mixer's state carries each part's effects, and an output view its
     const auto shown = makeMixerState(s, f.songId, f.outputId);
     REQUIRE(shown.outputStrip.has_value());
     CHECK_FALSE(shown.outputStrip->effects.has_value());
-    CHECK(makeEffectsCards(s, f.songId, f.outputId).empty());
-    CHECK(makeEffectsCards(s, f.songId, {}).empty());
 }
 
 TEST_CASE("a slot's reduction follows what the effect is turning down", "[mixer][mixer-fx]") {
@@ -457,41 +463,6 @@ TEST_CASE("a slot's reduction follows what the effect is turning down", "[mixer]
     REQUIRE(now > 1.0f);
     CHECK(makeMixerState(s, songId, {}).strips[2].effects->at(0).reductionDb == std::round(now));
     s.perform(app::Action::Stop);
-}
-
-TEST_CASE("the side panel's effects cards: this song's, and an output's own with its Limit", "[mixer][mixer-fx]") {
-    WithEffects f; auto& s = f.s;
-    const auto title = s.model().song(f.songId)->title;
-    const auto song = makeEffectsCards(s, f.songId, {});
-    REQUIRE(song.size() == 3);
-    CHECK(song[0].title == juce::String::fromUTF8("EFFECTS \xc2\xb7 THIS SONG"));
-    CHECK(song[0].text.contains("heard everywhere the part goes, before its fader"));
-    CHECK(song[1].title == "IN A SLOT");
-    CHECK(song[1].note == "Click a module to open it. Click the dot to switch it off and on. Drag to reorder. Up to 4 per part.");
-    CHECK(song[1].legendKinds == juce::StringArray{"eq", "dynamic", "deess", "width", "transient"});
-    CHECK(song[1].legendWords[1] == "Dynamic, with how much it's turning down");
-    CHECK(song[2].title == "FOR THE SHOW");
-    // Keys's EQ is on, so the song waits to be prepared (the preparer held); once it is, it says so in mint.
-    CHECK(song[2].status == title + juce::String::fromUTF8(" \xc2\xb7 not prepared yet"));
-    CHECK(song[2].statusColour == theme::caution);
-    s.preparer().setPaused(false);
-    s.prepareForShow();
-    for (int i = 0; i < 500 && s.preparingForShow(); ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil(30);
-    REQUIRE(s.preparer().waitUntilIdle(20000));
-    juce::MessageManager::getInstance()->runDispatchLoopUntil(30);
-    const auto prepared = makeEffectsCards(s, f.songId, {});
-    CHECK(prepared[2].status == title + juce::String::fromUTF8(" \xc2\xb7 prepared"));
-    CHECK(prepared[2].statusColour == theme::mint);
-
-    const auto output = makeEffectsCards(s, f.songId, f.outputId);
-    REQUIRE(output.size() == 2);
-    CHECK(output[0].title == "THE OUTPUT'S OWN EFFECTS");
-    CHECK(output[0].text.startsWith("The Headphones strip on the right holds this output's chain"));
-    CHECK(output[0].note == "Offered here: EQ, Dynamic, Limit, Width.");
-    CHECK(output[1].title == juce::String::fromUTF8("LIMIT \xc2\xb7 HEADPHONES"));
-    CHECK(output[1].note.startsWith(juce::String::fromUTF8("Ceiling \xe2\x88\x92" "1.0 dBFS.")));
-    REQUIRE(s.switchEffect(f.headphones, 2, false));               // a Limit switched off: no card for it
-    CHECK(makeEffectsCards(s, f.songId, f.outputId).size() == 1);
 }
 
 TEST_CASE("the output strip sits at the right after a divider, with its trim fader and its own box", "[mixer][mixer-fx]") {
@@ -584,26 +555,21 @@ TEST_CASE("in Show mode no strip has a box, nor keeps its room", "[mixer][mixer-
         }
 }
 
-TEST_CASE("a strip's box opens the effects window from the Mixer page and from the Song editor's mixer", "[mixer][mixer-fx]") {
+TEST_CASE("a strip's box opens the effects window from the Outputs tab and from the Song editor's mixer", "[mixer][mixer-fx]") {
     WithEffects f; auto& s = f.s;
     sqlive::test::ScopedLook look;
     ui::AppShell shell(s, nullptr);  shell.setBounds(0, 0, 1280, 760);
     ui::plugInPages(shell, s, nullptr, nullptr);
-    shell.showPage(Page::Mixer);
+    shell.showPage(Page::Outputs);
     auto* mixer = dynamic_cast<ui::MixerPage*>(shell.currentContent());
     REQUIRE(mixer != nullptr);
-    mixer->openSong(f.songId);
     auto& window = shell.effectsWindow();
-    auto* keys = mixer->panel().stripAt(2);
-    REQUIRE(keys != nullptr);
-    press(*keys, keys->slotArea(1).getCentre().translated(10, 0));
+    auto* own = mixer->panel().stripAt(static_cast<int>(mixer->panel().state().strips.size()));   // the output's own strip
+    REQUIRE(own != nullptr);
+    press(*own, own->slotArea(1).getCentre().translated(10, 0));
     REQUIRE(window.isOpen());
-    CHECK(window.title() == "Keys");
+    CHECK(window.title() == "Headphones");
     CHECK(window.shownIndex() == 1);
-    window.close();
-    press(*keys, keys->slotArea(2).getCentre());                  // "+": the add menu
-    REQUIRE(window.isOpen());
-    CHECK(window.column().addMenuOpen());
     window.close();
 
     shell.showPage(Page::SongEditor);
@@ -662,42 +628,6 @@ TEST_CASE("the Song editor's mixer shows the Effects box at its own height: four
         CHECK(keys->effectsArea().isEmpty());
         CHECK(keys->faderZoneArea().getHeight() >= 120);
     }
-}
-
-TEST_CASE("the effects cards are made only when what they say may change, never on a meter tick", "[mixer][mixer-fx]") {
-    WithEffects f; auto& s = f.s;
-    sqlive::test::ScopedLook look;
-    ui::MixerPage page(s);  page.setBounds(0, 0, 1920, 1018);  page.setVisible(true);
-    page.openSong(f.songId);
-    REQUIRE(page.effectsCards().size() == 3);
-    s.playSong(f.songId, 0.0);                                    // 30 ticks a second while it plays
-    s.advanceWithoutDevice(4800);
-    juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
-    const int made = page.cardsMade();
-    for (int i = 0; i < 10; ++i) s.changes().sendSynchronousChangeMessage();
-    CHECK(page.cardsMade() == made);                              // ticks: nothing asked of the preparer
-    s.perform(app::Action::Stop);
-    REQUIRE(s.switchEffect(f.keys, 0, false));                    // an edit: made again
-    s.changes().sendSynchronousChangeMessage();
-    CHECK(page.cardsMade() > made);
-    page.chooseOutput(f.outputId);                                // another view: the output's cards
-    REQUIRE(page.effectsCards().size() == 2);
-    CHECK(page.effectsCards()[0].title == "THE OUTPUT'S OWN EFFECTS");
-}
-
-TEST_CASE("a short side panel keeps the keys box and FOR THE SHOW, and lets IN A SLOT go first", "[mixer][mixer-fx]") {
-    WithEffects f; auto& s = f.s;
-    sqlive::test::ScopedLook look;
-    ui::MixerPage page(s);  page.openSong(f.songId);
-    snapshot(page, 1280, 698);                                    // a 1280 x 760 window
-    REQUIRE(page.effectsCards().size() == 3);
-    CHECK(page.keysShown());
-    CHECK(page.cardShown(2));                                     // FOR THE SHOW
-    CHECK_FALSE(page.cardShown(1));                               // IN A SLOT goes first
-    snapshot(page, 1920, 1018);                                   // at 1080 every card has room
-    CHECK(page.keysShown());
-    for (int i = 0; i < 3; ++i) CHECK(page.cardShown(i));
-    CHECK(childrenInside(page));
 }
 
 TEST_CASE("a compact row (the main view) has no output strip", "[mixer][mixer-fx]") {

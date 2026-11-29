@@ -52,9 +52,6 @@ std::vector<LevelChecker::Wanted> LevelChecker::wanted() const {
                 continue;
             out.push_back({entry.songId, entry.arrangementId, true});
         }
-    if (also_.isNotEmpty() && model.song(also_) != nullptr
-        && std::none_of(out.begin(), out.end(), [&](const Wanted& w) { return w.songId == also_; }))
-        out.push_back({also_, {}, false});
     return out;
 }
 
@@ -253,12 +250,6 @@ void LevelChecker::noteChanges() {
     if (now == seen_) return;
     seen_ = std::move(now);
     startTimer(kQuietMs);                                          // restarts it: measured 2 s after the last change
-}
-
-void LevelChecker::alsoMeasure(const juce::String& songId) {
-    if (songId == also_) return;
-    also_ = songId;
-    noteChanges();
 }
 
 void LevelChecker::stopForNow() {

@@ -64,7 +64,7 @@ TEST_CASE("in Edit mode an empty part of the top bar is the caption, and nothing
     REQUIRE(bar.state().mode == Mode::Edit);
     CHECK(bar.windowAreaAt({bar.tabArea(Page::Setup).getRight() + 5, 31}) == WindowArea::Caption);   // after the last tab
     CHECK(bar.windowAreaAt({3, 3}) == WindowArea::Caption);
-    for (const auto page : {Page::Setlists, Page::SongEditor, Page::Mixer, Page::Setup})
+    for (const auto page : {Page::Setlists, Page::SongEditor, Page::Outputs, Page::Setup})
         CHECK(bar.windowAreaAt(bar.tabArea(page).getCentre()) == WindowArea::Client);
     CHECK(bar.windowAreaAt({30, 31}) == WindowArea::Client);                       // the logo opens About
     int children = 0;
@@ -168,7 +168,7 @@ TEST_CASE("at the narrowest window with buttons the Edit bar's pieces don't over
     bar.setState(state);
     bar.setBounds(0, 0, 1100, TopBar::height);
     std::vector<juce::Rectangle<int>> pieces;
-    for (const auto page : {Page::Setlists, Page::SongEditor, Page::Mixer, Page::Setup}) pieces.push_back(bar.tabArea(page));
+    for (const auto page : {Page::Setlists, Page::SongEditor, Page::Outputs, Page::Setup}) pieces.push_back(bar.tabArea(page));
     for (auto* child : bar.getChildren())
         if (child->isVisible()) pieces.push_back(child->getBounds());
     for (const auto a : kButtons) pieces.push_back(bar.windowButtonArea(a));

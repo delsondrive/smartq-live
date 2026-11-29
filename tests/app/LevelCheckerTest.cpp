@@ -8,11 +8,11 @@
 #include "app/MeterReader.h"
 #include "app/PartFiles.h"
 #include "app/PreShowCheck.h"
+#include "model/LevelMeasure.h"
 #include "tests/support/DemoSession.h"
 #include "tests/support/FileHold.h"
 #include "tests/support/Params.h"
 #include "tests/support/Signals.h"
-#include "ui/MixerPage.h"
 #include "ui/MixerPanel.h"
 #include "ui/OutputMeter.h"
 
@@ -20,7 +20,6 @@ using namespace sqlive;
 using namespace sqlive::app;
 using sqlive::test::DemoSession;
 using sqlive::test::params;
-using sqlive::ui::makeMixerState;
 
 namespace {
 
@@ -60,23 +59,22 @@ TEST_CASE("the setlist is measured in the background and re-measured when the mi
     CHECK(checker.clipSentences()[0].startsWith("Headphones clips in First Light at bar "));
 }
 
-TEST_CASE("the pre-show check and the mixer report the levels", "[levelcheck]") {
+TEST_CASE("the pre-show check reports the levels", "[levelcheck]") {
     DemoSession d; auto& s = *d.session; auto song = d.setlist().entries[0].songId;
     auto item = [&] { return levelsItem(s); };
     CHECK(item().title == "Levels");  CHECK(item().detail == juce::String::fromUTF8("Checking\xe2\x80\xa6 0 of 3 songs"));  CHECK(item().level == app::CheckItem::Level::Warning);   // not yet known isn't OK
     s.levelChecker().checkSetlist();  REQUIRE(s.levelChecker().waitUntilIdle(30000));
     CHECK(item().detail == "no output clips in any of the 3 songs");  CHECK(item().level == app::CheckItem::Level::Ok);
-    auto state = makeMixerState(s, song, {});
-    REQUIRE(state.outputLines.size() == 1);
-    CHECK(state.outputLines[0].name == juce::String::fromUTF8("Headphones \xc2\xb7 1/2"));
-    CHECK(state.outputLines[0].value.endsWith(" dB"));  CHECK_FALSE(state.outputLines[0].clips);
+    const auto quiet = s.levelChecker().levels(song);
+    REQUIRE(quiet.has_value());  REQUIRE(quiet->outputs.size() == 1);
+    CHECK(quiet->outputs[0].peakDb < 0.0f);  CHECK_FALSE(quiet->outputs[0].clips);
     for (auto& part : s.model().song(song)->parts) s.commands().run("part.set", params({{"songId", song}, {"partId", part.id}, {"gainDb", 6}}));
     s.commands().run("band.setLevel", params({{"which", "click"}, {"db", 6}}));
-    CHECK(makeMixerState(s, song, {}).outputLinesNote == juce::String::fromUTF8("Measuring\xe2\x80\xa6"));
+    CHECK(s.levelChecker().state(song) != LevelChecker::State::Done);   // measured again before it is known
     s.levelChecker().checkSetlist();  REQUIRE(s.levelChecker().waitUntilIdle(30000));
-    auto loud = makeMixerState(s, song, {});
-    CHECK(loud.outputLines[0].clips);  CHECK(loud.outputLines[0].value == "clips");
-    CHECK(loud.outputLines[0].detail.startsWith("Bar "));
+    const auto loud = s.levelChecker().levels(song);
+    REQUIRE(loud.has_value());  CHECK(loud->outputs[0].clips);
+    CHECK(loud->outputs[0].bar >= 1);
     CHECK(item().level == app::CheckItem::Level::Warning);
     CHECK(item().title == "1 output would clip");
     CHECK(mayEnterShow(app::runPreShowCheck(s, {true, "Test", 48000.0, 512, 2, {}})));     // a warning, not a wall
@@ -96,7 +94,6 @@ TEST_CASE("the pre-show check and the mixer report the levels", "[levelcheck]") 
     CHECK_FALSE(s.levelChecker().inCloud(second));
     CHECK(s.levelChecker().total() == 2);                           // left out of the count, and said
     CHECK(item().detail.contains(juce::String::fromUTF8("\xc2\xb7 1 song couldn't be checked: no audio")));
-    CHECK(makeMixerState(s, second, {}).outputLinesNote == "This song has no audio loaded.");
     for (auto& part : s.model().song(second)->parts) {
         const auto file = s.folder().audioFile(*s.model().song(second), part);
         REQUIRE(backup.getChildFile(file.getFileName()).copyFileTo(file));
@@ -184,7 +181,6 @@ TEST_CASE("a song with a part still in the cloud isn't read, and says so", "[lev
     CHECK(s.levelChecker().inCloud(song));
     CHECK(s.levelChecker().stillInCloud() == 1);
     CHECK(levelsItem(s).detail.contains("1 song couldn't be checked: still in the cloud"));
-    CHECK(makeMixerState(s, song, {}).outputLinesNote == "This song's audio is still in the cloud.");
 }
 
 TEST_CASE("nothing is measured until two seconds after the last change", "[levelcheck]") {
@@ -277,13 +273,11 @@ TEST_CASE("unused, timecode, off-device and half-off outputs are measured as sil
     const auto levels = s.levelChecker().levels(song);
     REQUIRE(levels.has_value());
     REQUIRE(levels->outputs.size() == 5);
-    const auto lines = makeMixerState(s, song, {}).outputLines;
-    REQUIRE(lines.size() == 5);
-    CHECK(lines[0].used);
+    const auto rig = s.rigAsHeard();
+    CHECK(model::isMeasured(rig, rig.outputs[0].id));
     for (int i = 1; i < 5; ++i) {
         CHECK(levels->outputs[(std::size_t) i].peakDb == -100.0f);
-        CHECK_FALSE(lines[(std::size_t) i].used);
-        CHECK(lines[(std::size_t) i].value == "not used");
+        CHECK_FALSE(model::isMeasured(rig, rig.outputs[(std::size_t) i].id));   // not used: no bus
     }
 }
 
@@ -418,27 +412,6 @@ TEST_CASE("a newer list stops the song being measured when it no longer wants it
     }
     CHECK(checker.measurementsCancelled() > 0);
     CHECK(checker.measured() == 3);                                 // what was stopped was measured again, as it is now
-}
-
-TEST_CASE("a song open in the mixer outside the setlist is measured too, and not counted", "[levelcheck]") {
-    DemoSession d; auto& s = *d.session;
-    const auto song = d.setlist().entries[2].songId;
-    for (auto e : d.setlist().entries)                              // a copy: removing changes the setlist
-        if (e.songId == song) s.commands().run("setlist.removeEntry", params({{"setlistId", s.setlistId()}, {"entryId", e.id}}));
-    ui::MixerPage page(s);
-    page.setBounds(0, 0, 1280, 700);
-    page.setVisible(true);
-    page.openSong(song);
-    measureAll(s);
-    CHECK(s.levelChecker().state(song) == LevelChecker::State::Done);
-    CHECK(s.levelChecker().total() == 2);
-    CHECK(makeMixerState(s, song, {}).outputLines.size() == 1);
-    // Closed, its song is forgotten: a change measures the setlist's two songs only.
-    page.setVisible(false);
-    const int made = s.levelChecker().measurementsMade();
-    s.commands().run("band.setLevel", params({{"which", "click"}, {"db", -2}}));
-    measureAll(s);
-    CHECK(s.levelChecker().measurementsMade() == made + 2);
 }
 
 TEST_CASE("the engine keeps each bus's peak until it is asked for it", "[levelcheck]") {

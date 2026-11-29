@@ -27,14 +27,12 @@ void plugInPages(AppShell& shell, app::Session& session, app::AudioHost* host, a
     auto editor = std::make_unique<SongEditorPage>(session);
     auto mixer = std::make_unique<MixerPage>(session);
     auto* songEditor = editor.get();                              // the pages live as long as the shell
-    auto* songMixer = mixer.get();
-    const auto openInEditor = [&shell, songEditor, songMixer](const juce::String& songId) {
+    const auto openInEditor = [&shell, songEditor](const juce::String& songId) {
         songEditor->openSong(songId);
-        songMixer->openSong(songId);                              // the Mixer's "This song" follows the song being edited
         shell.showPage(Page::SongEditor);
     };
     setlists->onOpenSong = openInEditor;
-    // A click in a strip's Effects box, on the Mixer page or in the Song editor's mixer: the effects window over the page.
+    // A click in a strip's Effects box, on the Outputs tab or in the Song editor's mixer: the effects window over the page.
     const auto openEffects = [&shell](const app::EffectsTarget& target, int index) { shell.openEffects(target, index); };
     mixer->panel().onOpenEffects = openEffects;
     editor->mixerDock().mixer().onOpenEffects = openEffects;
@@ -63,7 +61,7 @@ void plugInPages(AppShell& shell, app::Session& session, app::AudioHost* host, a
     editor->onNewSong = [newSong] { newSong({}); };
     shell.setPageComponent(Page::Setlists, std::move(setlists));
     shell.setPageComponent(Page::SongEditor, std::move(editor));
-    shell.setPageComponent(Page::Mixer, std::move(mixer));
+    shell.setPageComponent(Page::Outputs, std::move(mixer));
     shell.setPageComponent(Page::Setup, std::make_unique<SetupPage>(session, host, input, access, server));
     // Show mode: the main view, and the stage view with the ring that fills while Space is held to stop.
     shell.setShowComponents(std::make_unique<MainView>(session), std::make_unique<StageView>(session, controller));

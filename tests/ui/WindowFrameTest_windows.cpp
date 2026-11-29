@@ -72,7 +72,7 @@ TEST_CASE("the main window answers Windows' hit tests from its top bar", "[frame
     CHECK(w.hitAt(bar.windowButtonArea(WindowArea::Maximise).getCentre()) == HTMAXBUTTON);
     CHECK(w.hitAt(bar.windowButtonArea(WindowArea::Close).getCentre()) == HTCLOSE);
     CHECK(w.hitAt(bar.windowButtonArea(WindowArea::Minimise).getCentre()) == HTMINBUTTON);
-    CHECK(w.hitAt(bar.tabArea(Page::Mixer).getCentre()) == HTCLIENT);
+    CHECK(w.hitAt(bar.tabArea(Page::Outputs).getCentre()) == HTCLIENT);
     CHECK(w.hitAt({640, 400}) == HTCLIENT);                       // the page under the bar
 
     RECT frame{};

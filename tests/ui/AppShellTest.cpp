@@ -47,10 +47,10 @@ TEST_CASE("the shell shows Edit pages by tab and Show views by Tab", "[shell]") 
     auto mixer = std::make_unique<juce::Component>(); auto* mixerPtr = mixer.get();
     auto main = std::make_unique<juce::Component>(); auto* mainPtr = main.get();
     auto stage = std::make_unique<juce::Component>(); auto* stagePtr = stage.get();
-    shell.setPageComponent(Page::Setlists, std::move(setlists));  shell.setPageComponent(Page::Mixer, std::move(mixer));
+    shell.setPageComponent(Page::Setlists, std::move(setlists));  shell.setPageComponent(Page::Outputs, std::move(mixer));
     shell.setShowComponents(std::move(main), std::move(stage));
     CHECK(shell.currentContent() == setlistsPtr);
-    shell.showPage(Page::Mixer);  CHECK(shell.currentContent() == mixerPtr);
+    shell.showPage(Page::Outputs);  CHECK(shell.currentContent() == mixerPtr);
     CHECK(mixerPtr->getY() == 62);  CHECK(mixerPtr->getHeight() == 760 - 62);  // under the 62 px top bar
     s.enterShow();  d.settle();
     CHECK(shell.currentContent() == (s.stageView() ? stagePtr : mainPtr));
@@ -124,11 +124,11 @@ TEST_CASE("in Edit mode the top bar shows the audio pill whenever audio isn't OK
     CHECK(hasColour(snapshot(bar, 1280, 62), theme::danger));
     app::AudioHost host(s);
     host.deviceLost();
-    auto lost = makeTopBarState(s, &host, nullptr, Page::Mixer);
+    auto lost = makeTopBarState(s, &host, nullptr, Page::Outputs);
     CHECK(lost.pills[0].text == "Audio lost");  CHECK(lost.pills[0].level == StatusPill::Level::Bad);
     bar.setState(lost);
     CHECK(drawnPills(bar) == juce::StringArray{"Audio lost"});
-    bar.setState(makeTopBarState(s, &host, nullptr, Page::Mixer, true));      // the keyboard pill is Show mode's
+    bar.setState(makeTopBarState(s, &host, nullptr, Page::Outputs, true));      // the keyboard pill is Show mode's
     CHECK(drawnPills(bar) == juce::StringArray{"Audio lost"});
 }
 TEST_CASE("Ctrl+Z undoes and Ctrl+Y or Ctrl+Shift+Z redoes on every Edit page, never in Show mode", "[shell]") {
@@ -139,7 +139,7 @@ TEST_CASE("Ctrl+Z undoes and Ctrl+Y or Ctrl+Shift+Z redoes on every Edit page, n
         redoShift('Z', juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier, 0);
     const auto name = s.model().band().name;
     s.commands().run("band.rename", params({{"name", "Renamed"}}));
-    for (auto page : {Page::Setlists, Page::SongEditor, Page::Mixer, Page::Setup}) {
+    for (auto page : {Page::Setlists, Page::SongEditor, Page::Outputs, Page::Setup}) {
         shell.showPage(page);
         CHECK(shell.keyPressed(undo));       CHECK(s.model().band().name == name);
         CHECK(shell.keyPressed(redo));       CHECK(s.model().band().name == "Renamed");

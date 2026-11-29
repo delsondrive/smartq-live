@@ -45,7 +45,7 @@ juce::Font clockFont() {                                              // the moc
 int ceilToInt(float x) { return static_cast<int>(std::ceil(x)); }
 
 const juce::StringArray& tabNames() {
-    static const juce::StringArray names{"Setlists", "Song editor", "Mixer", "Setup"};
+    static const juce::StringArray names{"Setlists", "Song editor", "Outputs", "Setup"};
     return names;
 }
 

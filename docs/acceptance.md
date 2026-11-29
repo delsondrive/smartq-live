@@ -14,8 +14,8 @@ Smart Q Live plays your backing tracks for a show. It keeps your songs and setli
 
 These are the screens:
 
-- **Song editor**: one song, with its arrangements, its tempo, its count-in, its sections, its cues, a lane of pedal changes for each MIDI device, and its parts with their automation.
-- **Mixer**: the levels of one song, or the mix of one output.
+- **Song editor**: one song, with its arrangements, its tempo, its count-in, its sections, its cues, a lane of pedal changes for each MIDI device, and its parts with their automation. Its mixer, under the tracks, holds the song's levels.
+- **Outputs**: the mix of one output, the same in every song.
 - **Setlists**: the running order of a show.
 - **Setup**: your audio interface, your outputs and your roles on its **Audio & routing** page; your MIDI devices and what each action is triggered by on its **MIDI & controls** page; the section types and their spoken cues on its **Cue voice** page; the phone remote on its **Remote** page.
 - **Snapshots**: the button at the top in Edit mode. A copy of every song, setlist and setting, to go back to; it lists what has changed since each one.
@@ -78,9 +78,9 @@ Have a real song's stems in a folder: one audio file for each part, and a click 
 - [ ] **(by ear)** Play the song to the end, and listen at the last bar. The click is still exactly in time with the stems. If it has drifted, write down the tempo and how far it drifted, and whether the song has a tempo change.
 - [ ] **(by ear)** Let the song play to the very end. It ends cleanly, with no click or cut-off.
 - [ ] On the Song editor page, click the song's title. A window opens (**Rename the song**). Rename it. The new name shows. Click **Undo**. The old name comes back.
-- [ ] Press **Ctrl+Z**. The last change is undone. Press **Ctrl+Y**: it comes back. **Ctrl+Shift+Z** brings it back too. These keys work on every Edit page (Setlists, Song editor, Mixer, Setup), and do nothing in Show mode. Hold the mouse over **Undo**: the tip says **Ctrl+Z undo · Ctrl+Y redo**.
+- [ ] Press **Ctrl+Z**. The last change is undone. Press **Ctrl+Y**: it comes back. **Ctrl+Shift+Z** brings it back too. These keys work on every Edit page (Setlists, Song editor, Outputs, Setup), and do nothing in Show mode. Hold the mouse over **Undo**: the tip says **Ctrl+Z undo · Ctrl+Y redo**.
 - [ ] Right-click a song in the list on the Setlists page. The menu has **Open in the Song editor** and **Remove from the band…**.
-- [ ] Right-click a part. The menu has **Rename…** and the choice of its role. Rename the part (the window is called **Rename the part**). The new name shows in the Mixer too.
+- [ ] Right-click a part. The menu has **Rename…** and the choice of its role. Rename the part (the window is called **Rename the part**). The new name shows in the mixer under the tracks too.
 - [ ] Rename one of a song's audio files in Explorer, so it goes missing. The Song editor says **The audio file is missing**, and the Setlists page says **1 file missing**. Rename it back. It works again.
 
 ## 4. Setlists
@@ -120,15 +120,15 @@ Have a real song's stems in a folder: one audio file for each part, and a click 
 
 ## 6. The mixer
 
-- [ ] Go to the **Mixer** page. **Levels for** says **This song**, and the page says **How loud each part is in this song, for everyone.**
+- [ ] Open a song in the **Song editor**. The mixer under the tracks says **MIXER · THIS SONG**: these are the song's levels, for everyone.
 - [ ] Play the song and move a fader. You hear the change as you move it.
 - [ ] **(by ear)** Drag a fader up and down quickly during playback. There is no click, no pop and no zipper noise. The level follows your hand smoothly.
 - [ ] **(by ear)** Mute a part and unmute it. There is no click.
 - [ ] Click a fader's number and type a level, for example -6 or +3. A wrong value shows **Type a level in dB, like -6 or +3.** A good value is used.
-- [ ] Open **Levels for** and choose an output, for example the drummer's. The page says **This mix is the same in every song.** and the faders are that output's mix.
-- [ ] Raise the click on that output. Go to another song. The click is still louder on that output there.
-- [ ] A part that is too quiet in one song: fix it under **This song**. It is fixed in that song only.
-- [ ] The panel on the right shows the loudest moment of each output. Push a fader up until one would clip. It turns red and names the bar.
+- [ ] Go to the **Outputs** tab. It shows the rig's first output; **Levels for** switches to another, for example the drummer's. The line beside it says the output's label, its channels and **This mix is the same in every song.**, and the faders are that output's mix. There is no panel on the right: the strips take the width.
+- [ ] Raise the click on that output. Play another song. The click is still louder on that output there.
+- [ ] A part that is too quiet in one song: fix it in that song's mixer in the Song editor. It is fixed in that song only.
+- [ ] Remove every output in Setup, then open **Outputs**: it says **No outputs yet. Add one in Setup.** Undo brings the outputs back.
 
 ## 7. A show
 
@@ -217,7 +217,7 @@ Do each of these on purpose, to see that the app does the safe thing.
 Make a picture of every screen with `"Smart Q Live.exe" --screenshots <folder>`. It prints the folder when it has finished. If it prints a problem instead, write it down (it also ends with exit code 1). Put each picture next to the same screen in `docs/mockups/smart-q-live-mockups.html`.
 
 - [ ] The welcome page and the new-computer page look like their mockups.
-- [ ] The Song editor, the new song window, Setlists, Mixer, Routing and Setup look like their mockups.
+- [ ] The Song editor, the new song window, Setlists, Outputs, Routing and Setup look like their mockups.
 - [ ] The Show mode screens (the main view, the stage view and the loading song) and the red and amber banners look like their mockups.
 - [ ] The pictures of stage 2 look like their mockups: the main view's pedal lanes (screen 1), the stage view between songs (screen 3), the new song window with a MIDI file (screen 8), the Song editor with its pedal lanes and a change selected (screen 9), **MIDI & controls** (screen 12) and **Snapshots** (screen 15). In these pictures the pedalboards are on made-up ports called **USB MIDI Port A** and **USB MIDI Port B**.
 - [ ] Open the app at its smallest window (1100 × 680). Nothing is cut off on any screen. The Setup page keeps its row on one line.
@@ -338,7 +338,7 @@ Set a latching footswitch to momentary on the footswitch itself before you learn
 
 ## 26. Levels before the show
 
-- [ ] **Levels before the show:** in the Mixer, raise a few parts until an output clips. Its panel turns red, says "clips" and a line such as "Bar 7: 6.6 dB over. Turn a part down." Open the pre-show check (click **SHOW**): its Levels line warns "1 output would clip" (or how many). Lower the parts and the warning goes by itself, without pressing anything.
+- [ ] **Levels before the show:** in the Song editor's mixer, raise a few parts until an output clips. Open the pre-show check (click **SHOW**): its Levels line warns "1 output would clip" (or how many). Lower the parts and the warning goes by itself, without pressing anything.
 - [ ] **(by ear)** Levels, heard: play the bar the warning names, from that song, with the output that clips in your ears (low volume first), and hear it distort or crackle. Lower the named part by the dB the panel says and play the same bar again: it is clean, and the panel no longer says "clips".
 
 ## 27. Snapshot changes
@@ -390,7 +390,7 @@ On Windows 11, then again on Windows 10 if one is to hand. The main window has n
 
 At the PC, with real audio and headphones on (low volume first). Use a song with several parts, in Edit mode unless a line says Show mode.
 
-- [ ] **Meters move with the music:** open the Mixer, "This song", and play. Each part's meter moves with that part, the left bar and the right bar separately (a part with more on one side shows it). Stop: the bars fall and settle to empty. The scale beside the fader (+6 to −∞) and the meter line up with the fader's travel.
+- [ ] **Meters move with the music:** open a song in the Song editor and play. Each part's meter moves with that part, the left bar and the right bar separately (a part with more on one side shows it). Stop: the bars fall and settle to empty. The scale beside the fader (+6 to −∞) and the meter line up with the fader's travel.
 - [ ] **Clip light and peak box:** raise a loud part's fader until its meter goes past 0 dB: the clip light above its bars turns red and stays red for about 2 seconds after the last loud moment, and its peak box turns red (dark text) and shows a number above 0. Click the peak box: it goes back to −∞. Play again over the same loud bit: the peak box fills again. Stop, start the song again: every peak box begins at −∞. Move to another page and back (or hide the editor's mixer and show it again): the bars, the hold lines and the clip lights start from nothing (no old level shows); the peak boxes keep their numbers until a song starts or you click them.
 - [ ] **An output's meters:** choose an output in "Levels for": each role's meter shows what that role puts into that output (it changes when you move that output's level for the role). The output's own strip, the last one, shows the output's total, left and right, and its fader is the output's overall level; the side panel no longer repeats them.
 - [ ] **(by ear)** Song pan: in "This song", drag one part's pan bar to L 100 while it plays, with headphones on: it comes only from the left ear. R 100: only the right. Double-click the bar: back to the middle (`C`). At L 40 it is mostly left but not silent on the right. A stereo part keeps its stereo width when panned a little.
@@ -408,7 +408,7 @@ At the PC, with real audio and headphones on (low volume first). Use a song with
 - [ ] **Typing a pan:** press Shift+Enter (or click the pan text) and type `L30`, then Enter: `L 30`. Try `L 30`, `R 100`, `C` and `-20`. A bad value flashes red and changes nothing. Esc cancels. Click elsewhere with a value typed: it is set.
 - [ ] **Undo:** each drag of a fader or a pan is one undo step (the Undo button says "Undo: pan Keys" for a pan, "Undo: pan Keys on Headphones" on an output; for a level "Undo: change a part" in "This song", "Undo: change the routing" on an output; a run of arrows that moved both says "Undo: level and pan Keys"). Each typed value is one step. A run of arrow presses on one strip is one step; wait a second, or select another strip, and the next press starts a new step. Link and unlink are one step each ("Undo: link Keys on Headphones"). Undo and Redo bring back the exact level and pan.
 - [ ] **Wheel:** the mouse wheel over a fader moves the level as it did; over a pan bar it moves the pan by 1 a notch.
-- [ ] **The Song editor's mixer:** open a song in the Song editor. A mixer sits under the tracks, headed `MIXER · THIS SONG`, and is the same "This song" mixer as the Mixer page (same levels, pans and solos). Drag the line between the tracks and the mixer up and down: the mixer resizes, the tracks scroll above it under the ruler. Click `▾ Hide`: it folds to a line, and `▴ Mixer` brings it back. Close and restart the app: the height and the folded state are as you left them.
+- [ ] **The Song editor's mixer:** open a song in the Song editor. A mixer sits under the tracks, headed `MIXER · THIS SONG`, and holds the song's levels, pans and solos (the Outputs tab holds the outputs' mixes). Drag the line between the tracks and the mixer up and down: the mixer resizes, the tracks scroll above it under the ruler. Click `▾ Hide`: it folds to a line, and `▴ Mixer` brings it back. Close and restart the app: the height and the folded state are as you left them.
 - [ ] **Smallest window:** make the window as small as it goes (1100 x 680) and drag the mixer as tall as it goes: at least two tracks stay visible, and the mixer never gets shorter than a strip can be drawn (pan, M and S, the boxes, a fader of at least 120 px, the name).
 - [ ] **Linked selection:** click a track's name in the editor: the strip of that part gets the mint outline and the mixer scrolls to it. Click a strip: its track is selected and the tracks scroll to it. Keys go to the mixer after a strip is clicked and go back to the tracks after a track or the timeline is clicked.
 - [ ] **Track name menu:** right-click a track's name (or click it a second time): Rename, Role and Remove are offered, and each still works.

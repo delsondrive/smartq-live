@@ -9,6 +9,7 @@
 #include "app/ShowController.h"
 #include "model/Words.h"
 #include "tests/support/DemoSession.h"
+#include "tests/support/Params.h"
 #include "tests/support/Pixels.h"
 #include "ui/AppShell.h"
 #include "ui/ChannelStrip.h"
@@ -487,12 +488,12 @@ TEST_CASE("a run of level and pan arrows is one undo step named after both", "[m
     }
 }
 
-TEST_CASE("choosing another output or song sets what is being typed first", "[mixerkeys]") {
+TEST_CASE("choosing another output sets what is being typed first", "[mixerkeys]") {
     DemoSession d; auto& s = *d.session;
+    const auto rigId = s.rigId();
+    s.commands().run("output.add", params({{"rigId", rigId}, {"name", "Drummer"}, {"firstChannel", 3}, {"stereo", true}, {"label", "monitor"}}));
     ScopedLook look;
-    MixerPage page(s);
-    const auto songId = d.setlist().entries[0].songId;
-    page.openSong(songId);
+    MixerPage page(s);                                            // the first output, Headphones
     snapshot(page, 1280, 698);
     auto& panel = page.panel();
     clickStrip(panel, 2);
@@ -500,7 +501,7 @@ TEST_CASE("choosing another output or song sets what is being typed first", "[mi
     panel.keyPressed(key(K::returnKey));
     REQUIRE(panel.typing() != nullptr);
     panel.typing()->setText("-5");
-    page.chooseOutput(s.model().rig(s.rigId())->outputs[0].id);   // the strips are made again
+    page.chooseOutput(s.model().rig(rigId)->outputs[1].id);       // the strips are made again
     CHECK(panel.typing() == nullptr);
     CHECK(s.level(keys) == std::optional<float>(-5.0f));
     CHECK_FALSE(panel.watchingPresses());
@@ -536,8 +537,6 @@ TEST_CASE("a real press anywhere outside the typing field sets what was typed; a
     DemoSession d; auto& s = *d.session;
     ScopedLook look;
     MixerPage page(s);
-    const auto songId = d.setlist().entries[0].songId;
-    page.openSong(songId);
     page.setBounds(0, 0, 1280, 698);
     // This needs a window on the desktop, which a test machine may not give.
     page.setAlwaysOnTop(true);                                    // over every other window, foreground or not

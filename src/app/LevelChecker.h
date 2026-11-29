@@ -26,7 +26,7 @@ class Session;
 // time. Every public member is for the message thread.
 //
 // What is measured: each distinct song and arrangement the setlist plays (a song in it twice with two arrangements is
-// measured twice), and the song alsoMeasure names, as its sections play in order. A song's state and levels combine its
+// measured twice), as its sections play in order. A song's state and levels combine its
 // arrangements: Done once all are, its levels the loudest of them for each output.
 //
 // A measurement is tied to a fingerprint: the song's, the band's and the rig's revisions (BandModel::revision) and which
@@ -68,15 +68,13 @@ public:
     explicit LevelChecker(Session&);
     ~LevelChecker() override;                                      // stops the thread, cancelling what it measures
 
-    // Measures every song and arrangement of the session's setlist (and the song alsoMeasure names) that isn't measured
+    // Measures every song and arrangement of the session's setlist that isn't measured
     // for the mix as it is now, in setlist order. Never waits.
     void checkSetlist();
     void noteChanges();                                            // restarts the 2 s wait when a fingerprint has changed
     // Edit mode: the part files' stamps from the disk (the session's look at the band folder), then noteChanges. Nothing in
     // Show mode.
     void lookAtPartFiles();
-    // The song open in the mixer: measured too when it isn't in the setlist, never counted. "" forgets it.
-    void alsoMeasure(const juce::String& songId);
     void holdBack(bool);                                           // true: the song being measured stops and goes back on the
                                                                    // queue, and none is begun until it is false again
     void showRuns(bool);                                           // Show mode: only the cache's audio is measured (above)
@@ -150,7 +148,7 @@ private:
     void handleAsyncUpdate() override;
     void timerCallback() override;
 
-    std::vector<Wanted> wanted() const;                            // the setlist's songs and arrangements, each once, then also_
+    std::vector<Wanted> wanted() const;                            // the setlist's songs and arrangements, each once
     void lookAtFiles(const std::vector<Wanted>&);                  // stamps_ for those songs, from the disk
     Fingerprint fingerprintOf(const Wanted&) const;
     bool clipsStillSame(const Clips&) const;
@@ -166,7 +164,6 @@ private:
     std::optional<Result> measure(const Job&);                     // thread; nullopt when cancelled
 
     Session& session_;
-    juce::String also_;                                            // alsoMeasure's
     std::map<juce::String, std::vector<FileStamp>> stamps_;        // by song id: its part files as last looked at
     struct Seen {                                                  // noteChanges: what it saw of each wanted song
         Fingerprint print;

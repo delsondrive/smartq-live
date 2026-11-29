@@ -420,7 +420,7 @@ TEST_CASE("the shell opens the effects window over its content", "[fx-window]") 
     const app::EffectsTarget keys{song.id, song.parts[0].id, {}, {}};
     ui::AppShell shell(s, nullptr);
     shell.setBounds(0, 0, 1280, 760);
-    shell.showPage(ui::Page::Mixer);
+    shell.showPage(ui::Page::Outputs);
 
     shell.openEffects(keys, -1);
     auto& window = shell.effectsWindow();

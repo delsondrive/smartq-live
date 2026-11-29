@@ -65,26 +65,11 @@ struct MixerState {
     // trim on the fader (LevelTarget::Kind::OutputTrim), its bus's meter (what leaves for the interface, after its effects),
     // the footer "output · trim", and in Edit mode its Effects box. nullopt on "This song".
     std::optional<Strip> outputStrip;
-    // The side panel's heading, drawn as the mockup's "DRUMMER · [In-ears] OUT 3/4": the output's name in capitals, its
-    // label as the label pill (panelLabelKind gives the pill its colours), and its channels; then the sentence. For
-    // "This song": "THIS SONG", "", "", and "How loud each part is in this song, and where it sits, for everyone."
-    juce::String panelTitle, panelLabel, panelChannels, panelText;
+    // An output view's header line, after the "Levels for" switch: the output's label as the label pill (panelLabelKind
+    // gives the pill its colours), its channels ("OUT 1/2"), then the sentence. All "" on "This song".
+    juce::String panelLabel, panelChannels, panelText;
     model::OutputLabel panelLabelKind = model::OutputLabel::Monitor;
     int bus = -1;                                                 // an output view: the output's bus (its strip's meter); else -1
-    // The box under the side panel, "WHAT EACH OUTPUT GETS · LOUDEST MOMENT", from the level check: one line per output of
-    // the rig, "Headphones · 1/2", its meter filled to (peak + 23) / 23 (the mockup's scale), and the peak, "-9 dB"; or
-    // "clips" with a red meter and the detail "Bar 97: 1.4 dB over. Turn a part down."; or "silent"; or "not used" with no
-    // meter, for an output that has no bus. While the song isn't measured there are no lines and the note says
-    // "Measuring…", "This song has no audio loaded." or "This song's audio is still in the cloud."; "" with no song.
-    struct OutputLine {
-        juce::String name, value;
-        float fill01 = 0.0f;
-        bool clips = false, used = true;                           // used: it has a bus, so a meter
-        juce::String detail;
-        bool operator==(const OutputLine&) const = default;
-    };
-    std::vector<OutputLine> outputLines;
-    juce::String outputLinesNote;
     bool operator==(const MixerState&) const = default;
 };
 
@@ -97,19 +82,5 @@ struct MixerState {
 // the one playing (and the click and cues with them); a role on an output whenever that output has a bus. In Edit mode each
 // part strip has its Effects box and an output view's own strip (outputStrip) its chain's; never in Show mode.
 MixerState makeMixerState(const app::Session&, const juce::String& songId, const juce::String& outputId);
-
-// The Mixer page's effects cards (docs/mockups/effects.html's side panel), for Edit mode. "This song": "EFFECTS · THIS SONG",
-// "IN A SLOT" (with the part kinds' colour bars) and "FOR THE SHOW" (the song's preparation, a glowing dot in its colour);
-// an output: "THE OUTPUT'S OWN EFFECTS" and, with a Limit on, "LIMIT · FOH" with its ceiling. Not part of MixerState: it asks
-// Session::effectsState, which looks at every part's file, so only the page asks, and only when Session::effectsRevision
-// (or the song, the output, the mode) changed. keep: which go first when the side panel is short (the lowest).
-struct EffectsCard {
-    juce::String title, text, note, status;                       // text in mid, note in dim, status with its dot
-    juce::Colour statusColour;
-    juce::StringArray legendKinds, legendWords;                   // IN A SLOT: a colour bar per kind, and its words
-    int keep = 0;                                                 // IN A SLOT 0, the explanations 1, the show and the Limit 2
-    bool operator==(const EffectsCard&) const = default;
-};
-std::vector<EffectsCard> makeEffectsCards(const app::Session&, const juce::String& songId, const juce::String& outputId);
 
 }  // namespace sqlive::ui

@@ -17,7 +17,7 @@ class ShowController;
 
 namespace sqlive::ui {
 
-enum class Page { Setlists, SongEditor, Mixer, Setup };           // Edit-mode tabs, in the mockup's order and words
+enum class Page { Setlists, SongEditor, Outputs, Setup };           // Edit-mode tabs, in the mockup's order and words
 
 // What a point of the top bar is to the window: Client is the app's own (a click goes to the bar), Caption is an empty part of
 // the Edit-mode bar (the window's title bar: dragged to move it, double-clicked to maximise), and the three buttons are the
@@ -52,7 +52,7 @@ struct TopBarState {
 TopBarState makeTopBarState(const app::Session&, const app::AudioHost*, const app::ShowController*, Page,
                             bool keyboardElsewhere = false, const app::RemoteStatus& remote = {});
 
-// The words on the tabs, "Setlists", "Song editor", "Mixer", "Setup".
+// The words on the tabs, "Setlists", "Song editor", "Outputs", "Setup".
 juce::String pageName(Page);
 
 // The top bar, 62 px high. Edit mode: logo, the four tabs, a gap, "↶ Undo", "Snapshots", the EDIT/SHOW switch. Show mode, main view:

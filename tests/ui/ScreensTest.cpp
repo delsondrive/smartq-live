@@ -25,7 +25,7 @@ constexpr double kDrawnFloor = 0.008;
 TEST_CASE("every screen renders, and none is blank", "[screens]") {
     juce::ScopedJuceInitialiser_GUI gui;
     sqlive::test::ScopedLook look;
-    CHECK(ui::screenNames().size() == 20);
+    CHECK(ui::screenNames().size() == 19);
     // The window buttons as the window shows them: in Edit mode, at the bar's far right; none in Show mode, which is full
     // screen on stage. The close button's glyph is drawn in --mid (dimmed under a dialog's veil); in Show mode the EDIT/SHOW
     // switch's ember SHOW is there instead.
@@ -44,7 +44,7 @@ TEST_CASE("every screen renders, and none is blank", "[screens]") {
     }
     sqlive::test::TempDir t;
     REQUIRE(ui::renderScreens(t.dir()).wasOk());
-    CHECK(t.dir().getNumberOfChildFiles(juce::File::findFiles, "*.png") == 20);
+    CHECK(t.dir().getNumberOfChildFiles(juce::File::findFiles, "*.png") == 19);
     CHECK(t.dir().getNumberOfChildFiles(juce::File::findFiles, "*.part") == 0);
 }
 
@@ -93,19 +93,12 @@ TEST_CASE("the effects window's screen has the window over the mixer, its add me
     CHECK(shade.getBrightness() < theme::bg1.getBrightness() + 0.02f);
 }
 
-TEST_CASE("the mixer's screens have each part's effects, and an output's own strip with its chain", "[screens]") {
+TEST_CASE("the Outputs screen has the output's own strip with its chain", "[screens]") {
     juce::ScopedJuceInitialiser_GUI gui;
     sqlive::test::ScopedLook look;
-    // The console: left of the 300 px side panel, under the page's header.
-    const juce::Rectangle<int> console{16, 108, 1280 - 16 - 300 - 14 - 16, 760 - 108 - 14};
-    const auto song = ui::renderScreen("mixer-song");
-    REQUIRE(song.isValid());
-    const auto boxes = song.getClippedImage(console.withHeight(140));   // the boxes, at the top of the strips
-    CHECK(hasColour(boxes, theme::effectColour("dynamic"), 4));
-    CHECK(hasColour(boxes, theme::effectColour("transient"), 4));
-    CHECK(hasColour(song.getClippedImage({1280 - 16 - 300, 108, 300, 760 - 108}), theme::mint, 4));   // the side's cards
-
-    const auto output = ui::renderScreen("mixer-output");
+    // The console: the page's whole width, under its header (no side panel).
+    const juce::Rectangle<int> console{16, 108, 1280 - 16 - 16, 760 - 108 - 14};
+    const auto output = ui::renderScreen("outputs");
     REQUIRE(output.isValid());
     // The output strip at the console's right: its colour bar, and its Limit's.
     const auto strip = output.getClippedImage({console.getRight() - 10 - 124, console.getY(), 124, 140});

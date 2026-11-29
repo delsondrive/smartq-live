@@ -544,27 +544,19 @@ juce::Image render(const juce::String& name, int width, int height) {
                 for (const auto& part : song->parts)
                     session.commands().run("part.set", model::jsonObject({{"songId", song->id}, {"partId", part.id}, {"gainDb", 2}}));
         shell.openSnapshotsDialog();
-    } else if (name == "mixer-song" || name == "mixer-output") {
-        // The first song mixed as the mockup's frames have it, with each part's effects as docs/mockups/effects.html's #mixer
-        // has them (and on the output view the output's own chain, as its #output), prepared for the show, then played to
-        // bar 10 with the meters moving and the Dynamics turning down, as the mockup's "Playing · bar 10.1"; Keys selected.
+    } else if (name == "outputs") {
+        // The rig's first output mixed as the mockup's #output (Keys and Guitars unlinked, BVs not sent), with its own chain
+        // as docs/mockups/effects.html's #output, the first song's parts mixed and with their effects as its #mixer, then
+        // played to bar 10 with the meters moving and the Dynamics turning down, as the mockup's "Playing · bar 10.1".
         const auto songId = scene.songIdAt(0);
         const auto* rig = session.model().rig(session.rigId());
         const auto outputId = rig != nullptr && !rig->outputs.empty() ? rig->outputs[0].id : juce::String();
         dressSongMix(session, songId);
         dressSongEffects(session, songId);
-        if (name == "mixer-output") {
-            dressOutputMix(session, outputId);
-            dressOutputEffects(session, outputId);
-        }
-        session.prepareForShow();                                 // "First Light · prepared"
-        for (int i = 0; i < 1000 && session.preparingForShow(); ++i) pump();
-        session.preparer().waitUntilIdle(20000);
-        scene.measureLevels();                                    // the loudest moments
-        if (auto* mixer = scene.page<MixerPage>(Page::Mixer)) {
-            mixer->openSong(songId);
-            if (name == "mixer-output") mixer->chooseOutput(outputId);
-            else mixer->panel().selectStrip(2);                   // Keys
+        dressOutputMix(session, outputId);
+        dressOutputEffects(session, outputId);
+        if (auto* mixer = scene.page<MixerPage>(Page::Outputs)) {
+            mixer->chooseOutput(outputId);
             session.playSong(songId, 0.0);
             for (int i = 0; i < 6000 && session.now().seconds < 21.0; ++i) session.advanceWithoutDevice(kRate / 100);
             pump();
@@ -577,11 +569,10 @@ juce::Image render(const juce::String& name, int width, int height) {
         // the show (the preparer held, and a last touch just made).
         const auto songId = scene.songIdAt(0);
         const auto keys = partNamed(session, songId, "Keys");
-        auto* mixer = scene.page<MixerPage>(Page::Mixer);
+        auto* mixer = scene.page<MixerPage>(Page::Outputs);
         if (mixer == nullptr || keys.isEmpty()) return {};
         session.preparer().setPaused(true);
         dressSongMix(session, songId);
-        mixer->openSong(songId);
         const app::EffectsTarget target{songId, keys, {}, {}};
         session.addEffect(target, "eq");
         session.addEffect(target, "dynamic");
@@ -653,7 +644,7 @@ juce::Image render(const juce::String& name, int width, int height) {
 
 juce::StringArray screenNames() {
     return {"main-view", "stage-playing", "stage-looping", "stage-between", "stage-loading", "preshow-check", "interrupted",
-            "welcome", "new-computer", "setlists", "new-song", "song-editor", "mixer-song", "mixer-output", "routing",
+            "welcome", "new-computer", "setlists", "new-song", "song-editor", "outputs", "routing",
             "midi-setup", "cue-voice", "snapshots", "remote-setup", "effects-window"};
 }
 

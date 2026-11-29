@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 
-#include "app/LevelChecker.h"
 #include "model/Effects.h"
 #include "model/Routing.h"
 #include "model/Units.h"
@@ -82,46 +81,6 @@ juce::String tonightChange(const app::Session& session, const MixerState::Strip&
     return formatDb(change) + " dB";
 }
 
-// The level check's lines for the song: its loudest moment in each output of the rig as heard, or why there are none.
-void addOutputLines(MixerState& state, const app::Session& session, const juce::String& songId) {
-    using State = app::LevelChecker::State;
-    if (session.model().song(songId) == nullptr) return;
-    const auto& checker = session.levelChecker();
-    const auto checked = checker.state(songId);
-    if (checked == State::CantMeasure) {
-        state.outputLinesNote = checker.inCloud(songId) ? juce::String("This song's audio is still in the cloud.")
-                                                        : juce::String("This song has no audio loaded.");
-        return;
-    }
-    const auto levels = checked == State::Done ? checker.levels(songId) : std::nullopt;
-    if (!levels) {
-        state.outputLinesNote = juce::String::fromUTF8("Measuring\xe2\x80\xa6");
-        return;
-    }
-    const auto rig = session.rigAsHeard();
-    for (const auto& peak : levels->outputs) {
-        const auto out = std::find_if(rig.outputs.begin(), rig.outputs.end(), [&](const model::OutputDoc& o) { return o.id == peak.outputId; });
-        if (out == rig.outputs.end()) continue;
-        MixerState::OutputLine line;
-        line.name = out->name + juce::String::fromUTF8(" \xc2\xb7 ") + formatChannels(out->firstChannel, out->stereo);
-        line.used = model::isMeasured(rig, out->id);               // as measureSong decides it
-        if (!line.used) {
-            line.value = "not used";
-        } else if (peak.clips) {
-            line.clips = true;
-            line.value = "clips";
-            line.fill01 = 1.0f;
-            line.detail = "Bar " + juce::String(peak.bar) + ": " + juce::String(model::clipOverDb(peak), 1) + " dB over. Turn a part down.";
-        } else if (peak.peakDb <= -99.0f) {
-            line.value = "silent";
-        } else {
-            line.value = juce::String(juce::roundToInt(peak.peakDb)) + " dB";
-            line.fill01 = std::clamp((peak.peakDb + 23.0f) / 23.0f, 0.0f, 1.0f);
-        }
-        state.outputLines.push_back(std::move(line));
-    }
-}
-
 // A chain's effects as its box shows them, each with what it is turning down now, to the nearest whole dB.
 std::vector<MixerState::EffectSlot> slotsOf(const app::Session& session, const app::EffectsTarget& target) {
     std::vector<MixerState::EffectSlot> slots;
@@ -135,73 +94,6 @@ std::vector<MixerState::EffectSlot> slotsOf(const app::Session& session, const a
 }
 
 const juce::String kDot = juce::String::fromUTF8(" \xc2\xb7 ");   // " · "
-
-juce::String withTrueMinus(const juce::String& text) { return text.replace("-", juce::String::fromUTF8("\xe2\x88\x92")); }
-
-// "This song"'s effects cards: what a part's effects are, how a slot works, and whether the song is prepared for the show.
-void addSongCards(std::vector<EffectsCard>& cards, const app::Session& session, const juce::String& songId) {
-    const auto* song = session.model().song(songId);
-    if (song == nullptr || song->parts.empty()) return;
-    cards.push_back({"EFFECTS" + kDot + "THIS SONG",
-                     "Each part's effects are this song's: another song's " + song->parts.front().name
-                         + " has its own. They are heard everywhere the part goes, before its fader.",
-                     {}, {}, {}, {}, {}, 1});
-
-    EffectsCard slot{"IN A SLOT", {}, "Click a module to open it. Click the dot to switch it off and on. Drag to reorder. Up to 4 per part.",
-                     {}, {}, {}, {}, 0};
-    for (const auto& kind : model::effectKindsFor(model::EffectPlace::Part, true)) {
-        slot.legendKinds.add(kind);
-        slot.legendWords.add(kind == "dynamic" ? juce::String("Dynamic, with how much it's turning down") : model::effectName(kind));
-    }
-    cards.push_back(slot);
-
-    EffectsCard show{"FOR THE SHOW", {},
-                     "When this song is loaded for a show, each part is played through its effects once and kept ready, so the "
-                     "stage plays finished audio.",
-                     {}, theme::dim, {}, {}, 2};
-    const bool anyOn = std::any_of(song->parts.begin(), song->parts.end(), [](const model::PartDoc& part) {
-        return std::any_of(part.effects.begin(), part.effects.end(), [](const model::EffectDoc& e) { return e.on; });
-    });
-    using Prepared = app::EffectsPreparer::State;
-    if (!anyOn) {
-        show.status = song->title + kDot + "nothing to prepare";
-    } else {
-        switch (session.effectsState(songId)) {
-        case Prepared::Prepared:
-            show.status = song->title + kDot + "prepared";
-            show.statusColour = theme::mint;
-            break;
-        case Prepared::Preparing:
-            show.status = song->title + kDot + "preparing " + juce::String(juce::roundToInt(100.0 * session.effectsProgress(songId))) + "%";
-            show.statusColour = theme::caution;
-            break;
-        case Prepared::Changed:
-            show.status = song->title + kDot + "not prepared yet";
-            show.statusColour = theme::caution;
-            break;
-        }
-    }
-    cards.push_back(show);
-}
-
-// An output view's: its own chain, and its Limit's ceiling when it has one on.
-void addOutputCards(std::vector<EffectsCard>& cards, const app::Session& session, const model::OutputDoc& output) {
-    juce::StringArray offered;
-    for (const auto& kind : model::effectKindsFor(model::EffectPlace::Output, output.stereo)) offered.add(model::effectName(kind));
-    cards.push_back({"THE OUTPUT'S OWN EFFECTS",
-                     "The " + output.name + " strip on the right holds this output's chain: after the mix, before the "
-                         "interface. It belongs to the rig, so it's the same in every song.",
-                     "Offered here: " + offered.joinIntoString(", ") + ".", {}, {}, {}, {}, 1});
-    for (const auto& effect : session.effects({{}, {}, session.rigId(), output.id})) {
-        if (effect.kind != "limit" || !effect.on) continue;
-        const double ceiling = static_cast<double>(effect.values.getWithDefault("ceiling", 0.0));
-        cards.push_back({"LIMIT" + kDot + output.name.toUpperCase(), {},
-                         "Ceiling " + withTrueMinus(juce::String(ceiling, 1)) + " dBFS. The level check and the pre-show check "
-                             "count it, so a song that would hit it hard is named before the show.",
-                         {}, {}, {}, {}, 2});
-        break;
-    }
-}
 
 // The output's own strip: its trim on the fader, its bus's meter, and in Edit mode its chain.
 MixerState::Strip outputStripOf(const MixerState& state, const app::Session& session, const model::OutputDoc& output) {
@@ -344,11 +236,8 @@ MixerState makeMixerState(const app::Session& session, const juce::String& songI
         }
 
     if (output == nullptr) {
-        state.panelTitle = "THIS SONG";
-        state.panelText = "How loud each part is in this song, and where it sits, for everyone.";
         if (model.song(songId) != nullptr) addSongStrips(state, session, songId);
     } else {
-        state.panelTitle = output->name.toUpperCase();
         state.panelLabel = outputLabelName(output->label);
         state.panelLabelKind = output->label;
         state.panelChannels = "OUT " + formatChannels(output->firstChannel, output->stereo);
@@ -371,20 +260,7 @@ MixerState makeMixerState(const app::Session& session, const juce::String& songI
     };
     for (auto& strip : state.strips) finish(strip);
     if (state.outputStrip) finish(*state.outputStrip);
-    addOutputLines(state, session, songId);
     return state;
-}
-
-std::vector<EffectsCard> makeEffectsCards(const app::Session& session, const juce::String& songId, const juce::String& outputId) {
-    std::vector<EffectsCard> cards;
-    if (session.mode() != app::Mode::Edit) return cards;
-    const model::OutputDoc* output = nullptr;
-    if (const auto* rig = session.model().rig(session.rigId()); rig != nullptr && outputId.isNotEmpty())
-        for (const auto& out : rig->outputs)
-            if (out.id == outputId) output = &out;
-    if (output != nullptr) addOutputCards(cards, session, *output);
-    else addSongCards(cards, session, songId);
-    return cards;
 }
 
 }  // namespace sqlive::ui

@@ -22,7 +22,7 @@ juce::String roleNamed(const Session& s, const char* name) {
     return {};
 }
 
-juce::String undoTip(const Session& s) { return ui::makeTopBarState(s, nullptr, nullptr, ui::Page::Mixer).undoTip; }
+juce::String undoTip(const Session& s) { return ui::makeTopBarState(s, nullptr, nullptr, ui::Page::Outputs).undoTip; }
 
 }  // namespace
 
