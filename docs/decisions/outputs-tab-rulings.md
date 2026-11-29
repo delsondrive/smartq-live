@@ -18,3 +18,15 @@ is the Song editor's mixer, under the tracks.
   a rename later, with no change in behaviour.
 - **Screenshots:** `mixer-song` and `mixer-output` became one, `outputs`. The part effects boxes are no longer checked in a
   screenshot test; the Song editor's mixer tests still check them.
+
+## The routing grid's checkboxes (2026-11-28)
+
+The user chose checkboxes for Setup's routing grid: levels are the Outputs tab's.
+
+- **A cell is a checkbox.** Ticked: the output gets the role. A tick sends it at 0 dB; a level set later on the Outputs tab
+  stays while the box is ticked. Unticking removes the role from the output's mix, so ticking it again starts at 0 dB, as
+  the M button on the Outputs tab does. A role an output can't take is a faint outline, and a click says why.
+- **No level editing in the grid:** no drag, no typed level, no "Overall level" row and no meter beside it. The Outputs
+  tab's faders, and each output's own strip, do all of that. `OutputMeter` (the grid's only meter) was removed.
+- **Unticked roles stay on the Outputs tab,** shown as "not sent" (M lit, "off"), so a role can be added to a mix there
+  during a soundcheck. Cost if wrong: hide them on the Outputs tab instead.

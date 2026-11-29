@@ -15,22 +15,16 @@ class AudioHost;
 
 namespace sqlive::ui {
 
-class OutputMeter;
-
 // What Setup's audio and routing page shows (the mockup's screen 11): the chosen rig, its outputs as columns and the
-// band's roles as rows, each cell how loud that role is in that output's mix.
+// band's roles as rows, each cell whether that output gets that role. How loud is the Outputs tab's.
 struct RoutingState {
     struct Column {
         juce::String outputId, name, channels, label;            // channels "1/2", "15"; label "In-ears", "PA", "Timecode", "Not used"
         model::OutputLabel kind = model::OutputLabel::Monitor;
-        juce::String trim;                                        // "0 dB", "-2.5 dB"; "" for an output that isn't used
-        int bus = -1;                                             // its bus in the engine's mix (model::busIndexOf); -1 = none
         bool operator==(const Column&) const = default;
     };
     struct Cell {
         bool allowed = false, sent = false;
-        juce::String text;                                        // "+3", "0", "-6" when sent
-        bool boosted = false;                                     // sent above 0 dB
         juce::String whyNot;                                      // model::whyNot when not allowed
         bool operator==(const Cell&) const = default;
     };
@@ -59,12 +53,11 @@ RoutingState makeRoutingState(const app::Session&, const app::AudioHost*);
 // both ways (the role names follow up and down), and under it "+ Add a role", "+ Add an output" and "One output per role".
 //
 // Each output's header shows its name, its channels and its label pill; a click on it opens its menu (Rename, Outputs,
-// Label, Remove), unless onOutputPressed takes it. A cell is a mint pill with the level when sent (brighter above 0 dB),
-// a faint "·" when it could be, and a short dash with model::whyNot as its tooltip when it can't. A click sends a role
-// at 0 dB or stops sending it; a vertical drag changes the level, 0.5 dB for every 2 px, one undo step a drag; a
-// double-click asks for a number. The last row, "Overall level", is each output's trim, dragged the same way, with a live
-// meter and clip light (OutputMeter, through the grid's own MeterReader: the larger of the bus's two sides) beside it for an
-// output that has a bus. A role's name has a right-click menu: Rename, Colour (not for the click, always ember), Remove.
+// Label, Remove), unless onOutputPressed takes it. A cell is a checkbox: ticked (mint) when the output gets the role, empty
+// when it could, and a faint outline with model::whyNot as its tooltip when it can't. A click ticks it, sending the role at
+// 0 dB, or unticks it, so the output no longer gets it; the levels, the pans and each output's overall level are set on
+// the Outputs tab, and a tick keeps the level set there. A role's name has a right-click menu: Rename, Colour (not for the
+// click, always ember), Remove.
 //
 // Every change is a command, in Edit mode only; in Show mode nothing here changes anything, and nothing takes the
 // keyboard. A refusal, or what a command says it did, shows under the grid for 4 s. It refreshes on Session::changes()
@@ -78,17 +71,11 @@ public:
     void refreshNow() { refresh(true); }                          // the page, when it is shown: hidden, the grid let changes wait
 
     void clickCell(int row, int column);                          // not sent → 0 dB; sent → not sent
-    void dragCell(int row, int column, float deltaDb, const juce::String& gestureId);
-        // deltaDb is from the level the cell had when the gesture began (the first call with this gestureId; 0 dB when
-        // it wasn't sent), not from the last call
-    void dragTrim(int column, float deltaDb, const juce::String& gestureId);   // the same, for an output's trim
     void setOutputChannels(const juce::String& outputId, int firstChannel, bool stereo);
     void setOutputLabel(const juce::String& outputId, model::OutputLabel);
     void oneOutputPerRole();                                      // as one undo step; the page asks first
-    // What the dialogs do with what was typed. Levels are numbers in dB ("-6", "+3", "-6 dB"; "off" stops a send or turns an
-    // output all the way down), first outputs whole numbers from 1. Anything else is refused with a sentence that says so.
-    void typeCellLevel(int row, int column, const juce::String& typed);
-    void typeTrim(int column, const juce::String& typed);
+    // What the dialogs do with what was typed: first outputs are whole numbers from 1. Anything else is refused with a
+    // sentence that says so.
     void typeOutputChannels(const juce::String& outputId, const juce::String& typedFirst, bool stereo);
     void addOutput(const juce::String& name, const juce::String& typedFirst, bool stereo, model::OutputLabel);
     juce::PopupMenu roleMenuFor(const juce::String& roleId) const;   // what a role's right-click offers (no Colour for the click)
@@ -99,8 +86,7 @@ public:
 
     const juce::Viewport& viewport() const;                       // for tests: the scrolling area of output columns
     const juce::Viewport& roleNames() const;                      // for tests: the role names, which follow it up and down
-    juce::Rectangle<int> cellBounds(int row, int column) const;   // for tests: in the scrolled component; row == rows.size()
-                                                                  // is "Overall level"
+    juce::Rectangle<int> cellBounds(int row, int column) const;   // for tests: in the scrolled component
     juce::Rectangle<int> footerBounds() const { return footer_; }   // for tests
 
     void paint(juce::Graphics&) override;
@@ -120,7 +106,6 @@ private:
     void timerCallback() override;
     void refresh(bool force = false);
     void layoutGrid();
-    void placeMeters();                                           // one OutputMeter per column that has a bus, beside its trim
     bool editable() const;
 
     // Runs a command in Edit mode. A refusal is said under the grid, and so is what a command says it did.
@@ -133,8 +118,6 @@ private:
     // What the gestures open.
     void outputMenu(const juce::String& outputId, juce::Component& target);
     void roleMenu(const juce::String& roleId, juce::Component& target);
-    void askCellLevel(int row, int column);
-    void askTrim(int column);
     void askRenameOutput(const juce::String& outputId);
     void askOutputChannels(const juce::String& outputId);
     void askAddRole();
@@ -146,21 +129,13 @@ private:
     Link linkAt(juce::Point<int>) const;
 
     app::Session& session_;
-    app::MeterReader meter_reader_{session_.meters()};          // the OutputMeters' peaks; before them, so it goes after them
     RoutingState state_;
     bool fresh_ = false;
     juce::String message_;
 
-    // The drag going on: its id, what it changes, and the level it began from.
-    juce::String gestureId_, gestureOutputId_, gestureRoleId_;
-    float gestureStartDb_ = 0.0f;
-    bool gestureRefused_ = false;
-
     std::unique_ptr<FollowingViewport> viewport_, names_viewport_;
     std::unique_ptr<Body> body_;
     std::unique_ptr<Names> names_;
-    std::vector<std::unique_ptr<OutputMeter>> meters_;            // in body_, one a column (nullptr: no bus); after it, so gone first
-    std::vector<int> meter_buses_;                                // the bus each was made for
     int name_width_ = 0, column_width_ = 0;
     juce::Rectangle<int> footer_, add_role_, add_output_, one_per_role_, hint_;
 };

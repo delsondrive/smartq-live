@@ -106,9 +106,9 @@ Have a real song's stems in a folder: one audio file for each part, and a click 
 - [ ] Your rig has an in-ear output for each band member, labelled **In-ears**, and one for the PA.
 - [ ] Click **+ Add an output**. A new output shows. Rename it (**Rename the output**) and give it a label.
 - [ ] Click **+ Add a role** and add "Percussion". **Rename the role** works.
-- [ ] Click a cell to send a role to an output. Drag up or down on the cell to set how loud. The level shows in dB.
-- [ ] Send the click to the drummer's output, 3 dB up.
-- [ ] Try to send the click to a PA output. It is refused. A dash shows, and the page says **click and cues only reach in-ear outputs**.
+- [ ] Each cell is a checkbox. Tick one to send a role to an output: it goes at 0 dB. Untick it: the output no longer gets that role. There is no level in the grid and no **Overall level** row: levels are set on the **Outputs** tab.
+- [ ] Tick the click for the drummer's output, then raise it 3 dB on the **Outputs** tab. Back in Setup, the box is still ticked, and the click is still 3 dB up.
+- [ ] Try to tick the click for a PA output. It is refused. The box is only a faint outline, and the page says **Click can only go to in-ear outputs.**
 - [ ] Change an in-ear output that has the click to the label **PA**. The click goes from it, and the page tells you. Click **Undo**. The label and the click come back.
 - [ ] Choose **One output per role**. It asks **One output per role?** and says **This replaces the outputs of** the rig. It says what it will make: one in-ear output for each role, stereo for each part, then mono for the click. Cancel. Nothing changes.
 - [ ] Do it. The outputs and roles are as it said. Click **Undo**. The old routing comes back.

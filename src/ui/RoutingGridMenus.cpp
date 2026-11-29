@@ -86,67 +86,6 @@ void RoutingGrid::askText(const juce::String& title, const juce::String& text, c
                             true);
 }
 
-void RoutingGrid::askCellLevel(int row, int column) {
-    if (!juce::isPositiveAndBelow(row, static_cast<int>(state_.rows.size()))
-        || !juce::isPositiveAndBelow(column, static_cast<int>(state_.columns.size())))
-        return;
-    const auto& r = state_.rows[static_cast<std::size_t>(row)];
-    const auto& c = state_.columns[static_cast<std::size_t>(column)];
-    const auto& cell = r.cells[static_cast<std::size_t>(column)];
-    if (!cell.allowed) {
-        say(cell.whyNot);
-        return;
-    }
-    const auto level = sentLevel(c.outputId, r.roleId);
-    askText("How loud is " + r.name + " in " + c.name + ", in dB?", level ? formatDbNumber(*level) : "0", "Set",
-            [this, row, column](const juce::String& text) { typeCellLevel(row, column, text); });
-}
-
-void RoutingGrid::askTrim(int column) {
-    if (!juce::isPositiveAndBelow(column, static_cast<int>(state_.columns.size()))) return;
-    const auto& c = state_.columns[static_cast<std::size_t>(column)];
-    const auto* out = output(c.outputId);
-    if (out == nullptr) return;
-    askText("Overall level of " + c.name + ", in dB", formatDbNumber(out->trimDb), "Set",
-            [this, column](const juce::String& text) { typeTrim(column, text); });
-}
-
-void RoutingGrid::typeCellLevel(int row, int column, const juce::String& typed) {
-    if (!editable() || !juce::isPositiveAndBelow(row, static_cast<int>(state_.rows.size()))
-        || !juce::isPositiveAndBelow(column, static_cast<int>(state_.columns.size())))
-        return;
-    const auto& cell = state_.rows[static_cast<std::size_t>(row)].cells[static_cast<std::size_t>(column)];
-    if (!cell.allowed) {
-        say(cell.whyNot);
-        return;
-    }
-    const auto outputId = state_.columns[static_cast<std::size_t>(column)].outputId;
-    const auto roleId = state_.rows[static_cast<std::size_t>(row)].roleId;
-    const auto text = typed.trim();
-    if (text.isEmpty() || text.equalsIgnoreCase("off")) {         // stop sending it
-        setLevel(outputId, roleId, std::nullopt, {});
-        return;
-    }
-    const auto db = parseDb(text);
-    if (!db) {
-        say(kNotALevel);
-        return;
-    }
-    setLevel(outputId, roleId, toTenth(model::clampDb(*db)), {});
-}
-
-void RoutingGrid::typeTrim(int column, const juce::String& typed) {
-    if (!editable() || !juce::isPositiveAndBelow(column, static_cast<int>(state_.columns.size()))) return;
-    const auto text = typed.trim();
-    const auto db = text.equalsIgnoreCase("off") ? std::optional<float>(model::kMinDb) : parseDb(text);
-    if (!db) {
-        say(kNotALevel);
-        return;
-    }
-    run("output.set", jsonObject({{"rigId", session_.rigId()}, {"outputId", state_.columns[static_cast<std::size_t>(column)].outputId},
-                              {"trimDb", toTenth(model::clampDb(*db))}}));
-}
-
 void RoutingGrid::typeOutputChannels(const juce::String& outputId, const juce::String& typedFirst, bool stereo) {
     if (!editable()) return;
     if (const auto first = parseChannel(typedFirst)) setOutputChannels(outputId, *first, stereo);

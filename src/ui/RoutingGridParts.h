@@ -40,8 +40,7 @@ const NamedColour kRoleColours[] = {{"Rose", juce::Colour(0xffe889c8)},      {"V
                                     {"Blue", juce::Colour(0xff9fb4ff)}};
 constexpr int kColourCount = static_cast<int>(std::size(kRoleColours));
 
-// A level the user typed: a sentence when it isn't one.
-const juce::String kNotALevel = "Type a level in dB, like -6 or +3.";
+// A first output the user typed that isn't one: what is said.
 const juce::String kNotAChannel = "The first output is a whole number from 1, like 3.";
 
 // A first output the user typed: a whole number from 1.

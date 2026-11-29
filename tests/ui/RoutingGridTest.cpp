@@ -51,29 +51,39 @@ TEST_CASE("the routing grid is the rig, with forbidden cells marked", "[routing-
     auto state = makeRoutingState(s, nullptr);
     CHECK(state.rigName == "Headphones");  CHECK(state.connection == "Not connected");
     REQUIRE(state.columns.size() == 2);
-    CHECK(state.columns[0].name == "Headphones");  CHECK(state.columns[0].channels == "1/2");  CHECK(state.columns[0].label == "In-ears");  CHECK(state.columns[0].trim == "0 dB");
+    CHECK(state.columns[0].name == "Headphones");  CHECK(state.columns[0].channels == "1/2");  CHECK(state.columns[0].label == "In-ears");
     CHECK(state.columns[1].label == "PA");
     REQUIRE(state.rows.size() == 11);                             // Click, Cues, then the nine part roles (the pad comes later)
     CHECK(state.rows[1].name == "Cues");  CHECK(state.rows[1].cells[0].sent);  CHECK_FALSE(state.rows[1].cells[1].allowed);
     CHECK(state.rows[0].name == "Click");
-    CHECK(state.rows[0].cells[0].sent);  CHECK(state.rows[0].cells[0].text == "0");
+    CHECK(state.rows[0].cells[0].sent);
     CHECK_FALSE(state.rows[0].cells[1].allowed);  CHECK(state.rows[0].cells[1].whyNot == "Click can only go to in-ear outputs.");
     CHECK(state.rows[2].cells[1].allowed);  CHECK_FALSE(state.rows[2].cells[1].sent);
 }
 
-TEST_CASE("clicking and dragging cells edits the mixes through commands", "[routing-ui]") {
+TEST_CASE("ticking and unticking a cell sends a role or stops it, through commands", "[routing-ui]") {
     DemoSession d; auto& s = *d.session; auto rigId = s.rigId();
     s.commands().run("output.add", params({{"rigId", rigId}, {"name", "PA"}, {"firstChannel", 3}, {"stereo", true}, {"label", "foh"}}));
     sqlive::test::ScopedLook look;
     ui::RoutingGrid grid(s);  grid.setBounds(0, 0, 1000, 500);
-    grid.clickCell(2, 1);                                         // Keys → PA
-    CHECK(makeRoutingState(s, nullptr).rows[2].cells[1].text == "0");
-    grid.dragCell(2, 1, -3.0f, "g1");  grid.dragCell(2, 1, -3.5f, "g1");
-    CHECK(makeRoutingState(s, nullptr).rows[2].cells[1].text == "-3.5");
-    grid.dragCell(2, 1, 5.0f, "g2");
-    CHECK(makeRoutingState(s, nullptr).rows[2].cells[1].boosted);
-    s.commands().undo();  s.commands().undo();                    // each drag is one step
-    CHECK(makeRoutingState(s, nullptr).rows[2].cells[1].text == "0");
+    const auto pa = makeRoutingState(s, nullptr).columns[1].outputId;
+    const auto keysRole = makeRoutingState(s, nullptr).rows[2].roleId;
+    const auto paMix = [&] { return s.model().rig(rigId)->outputs[1].mix; };
+    grid.clickCell(2, 1);                                         // Keys → PA, at 0 dB
+    CHECK(makeRoutingState(s, nullptr).rows[2].cells[1].sent);
+    REQUIRE(paMix().count(keysRole) == 1);
+    CHECK(paMix().at(keysRole) == 0.0f);
+    // The level is the Outputs tab's: set there, the tick keeps it.
+    s.commands().run("mix.setLevel", params({{"rigId", rigId}, {"outputId", pa}, {"roleId", keysRole}, {"db", -4.0}}));
+    CHECK(makeRoutingState(s, nullptr).rows[2].cells[1].sent);
+    CHECK(paMix().at(keysRole) == -4.0f);
+    grid.clickCell(2, 1);                                         // unticked: PA no longer gets Keys
+    CHECK_FALSE(makeRoutingState(s, nullptr).rows[2].cells[1].sent);
+    s.commands().undo();                                          // one undo step each
+    CHECK(paMix().at(keysRole) == -4.0f);
+    grid.clickCell(2, 1);
+    grid.clickCell(2, 1);                                         // ticked again: at 0 dB
+    CHECK(paMix().at(keysRole) == 0.0f);
     grid.clickCell(2, 1);
     CHECK_FALSE(makeRoutingState(s, nullptr).rows[2].cells[1].sent);
     grid.clickCell(0, 1);                                         // Click → PA: refused
@@ -99,14 +109,12 @@ TEST_CASE("the routing state says how the rig is set up and what is wrong with i
     const auto& rig = *s.model().rig(rigId);
     for (const auto& role : s.model().band().roles)               // nothing sent anywhere
         s.commands().run("mix.setLevel", params({{"rigId", rigId}, {"outputId", rig.outputs[0].id}, {"roleId", role.id}, {"db", juce::var()}}));
-    s.commands().run("output.set", params({{"rigId", rigId}, {"outputId", rig.outputs[0].id}, {"trimDb", -2.5}}));
     state = makeRoutingState(s, nullptr);
     CHECK(state.sampleRate == "44.1 kHz");  CHECK(state.buffer == "256");
-    CHECK(state.columns[0].trim == "-2.5 dB");
     REQUIRE(state.problems.size() == 2);  CHECK(state.blockingProblems == 1);
     CHECK(state.problems[0] == "Nothing is sent to any output, so nothing would be heard.");
     CHECK(state.problems[1] == "The click isn't sent to any output.");
-    CHECK(state.rows[0].cells[0].text.isEmpty());  CHECK_FALSE(state.rows[0].cells[0].boosted);
+    CHECK(state.rows[0].cells[0].allowed);  CHECK_FALSE(state.rows[0].cells[0].sent);
 
     // A timecode output takes nothing, and says why.
     s.commands().run("output.add", params({{"rigId", rigId}, {"name", "Timecode"}, {"firstChannel", 3}, {"stereo", false}, {"label", "timecode"}}));
@@ -129,16 +137,9 @@ TEST_CASE("the routing grid's header menu and cells refuse what the commands ref
     grid.setOutputLabel(paId, model::OutputLabel::Timecode);      // Keys taken out, as the command says
     CHECK(grid.lastMessage() == "Keys was taken out of PA.");
     CHECK_FALSE(makeRoutingState(s, nullptr).rows[2].cells[1].sent);
-    grid.dragCell(2, 1, 2.0f, "g1");                             // a timecode output takes nothing
+    grid.clickCell(2, 1);                                         // a timecode output takes nothing
     CHECK(grid.lastMessage() == "A timecode output carries timecode only.");
     CHECK_FALSE(makeRoutingState(s, nullptr).rows[2].cells[1].sent);
-
-    // Overall level: one drag is one undo step.
-    CHECK(makeRoutingState(s, nullptr).columns[0].trim == "0 dB");
-    grid.dragTrim(0, -1.0f, "t1");  grid.dragTrim(0, -2.5f, "t1");
-    CHECK(makeRoutingState(s, nullptr).columns[0].trim == "-2.5 dB");
-    s.commands().undo();
-    CHECK(makeRoutingState(s, nullptr).columns[0].trim == "0 dB");
 
     // Show mode: the grid changes nothing.
     s.enterShow();
@@ -203,9 +204,10 @@ TEST_CASE("the routing grid scrolls both ways with sixteen outputs and many role
         CHECK(names.getHeight() == area.getViewHeight());
         // Every cell is inside its column, the columns side by side.
         for (int c = 0; c < 16; ++c) {
-            const auto cell = grid.cellBounds(30, c);
+            const auto cell = grid.cellBounds(30, c);             // the last role's row: the grid ends with it
             CHECK(cell.getWidth() >= 72);
             CHECK(body->getLocalBounds().contains(cell));
+            CHECK(cell.getBottom() == body->getHeight());
             if (c > 0) CHECK(cell.getX() >= grid.cellBounds(30, c - 1).getRight());
         }
         // The footer is under the grid.
@@ -276,10 +278,7 @@ TEST_CASE("the setup page is the Setup tab", "[routing-ui]") {
     CHECK(page->state().columns.size() == 2);
 }
 
-TEST_CASE("an output turned all the way down reads off, and typed levels are numbers with or without dB", "[routing-ui]") {
-    DemoSession d; auto& s = *d.session; auto rigId = s.rigId();
-    s.commands().run("output.set", params({{"rigId", rigId}, {"outputId", s.model().rig(rigId)->outputs[0].id}, {"trimDb", -60.0}}));
-    CHECK(makeRoutingState(s, nullptr).columns[0].trim == "off");
+TEST_CASE("a level all the way down reads off, and typed levels are numbers with or without dB", "[routing-ui]") {
     CHECK(formatLevelDb(-60.0f) == "off");  CHECK(formatLevelDb(-2.5f) == "-2.5 dB");  CHECK(formatLevelDb(0.0f) == "0 dB");
     CHECK(formatDbNumber(-60.0f) == "-60");  CHECK(formatDbNumber(3.0f) == "+3");  CHECK(formatDbNumber(-2.54f) == "-2.5");
     CHECK(parseDb("-6") == -6.0f);  CHECK(parseDb("+3") == 3.0f);  CHECK(parseDb(" -6 dB ") == -6.0f);  CHECK(parseDb("2.5dB") == 2.5f);
@@ -322,28 +321,11 @@ TEST_CASE("a device choice that fails puts the saved one back on show", "[routin
     CHECK(devices.selected() == 0);
 }
 
-TEST_CASE("typed levels and outputs are read in the grid, and bad ones are refused in plain words", "[routing-ui]") {
+TEST_CASE("typed outputs are read in the grid, and bad ones are refused in plain words", "[routing-ui]") {
     DemoSession d; auto& s = *d.session;
     sqlive::test::ScopedLook look;
     ui::RoutingGrid grid(s);  grid.setBounds(0, 0, 1000, 500);
     const auto headphones = grid.state().columns[0].outputId;
-    grid.typeCellLevel(2, 0, "-6 dB");                            // Keys in Headphones
-    CHECK(makeRoutingState(s, nullptr).rows[2].cells[0].text == "-6");
-    grid.typeCellLevel(2, 0, "-60");                              // sent, all the way down: still sent
-    CHECK(makeRoutingState(s, nullptr).rows[2].cells[0].sent);
-    grid.typeCellLevel(2, 0, "loud");
-    CHECK(grid.lastMessage() == "Type a level in dB, like -6 or +3.");
-    CHECK(makeRoutingState(s, nullptr).rows[2].cells[0].sent);
-    grid.typeCellLevel(2, 0, "off");
-    CHECK_FALSE(makeRoutingState(s, nullptr).rows[2].cells[0].sent);
-
-    grid.typeTrim(0, "+2dB");
-    CHECK(makeRoutingState(s, nullptr).columns[0].trim == "+2 dB");
-    grid.typeTrim(0, "two");
-    CHECK(grid.lastMessage() == "Type a level in dB, like -6 or +3.");
-    grid.typeTrim(0, "off");
-    CHECK(makeRoutingState(s, nullptr).columns[0].trim == "off");
-
     grid.typeOutputChannels(headphones, "three", true);
     CHECK(grid.lastMessage() == "The first output is a whole number from 1, like 3.");
     grid.typeOutputChannels(headphones, "0", true);

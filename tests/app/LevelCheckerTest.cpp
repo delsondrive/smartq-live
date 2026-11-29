@@ -14,7 +14,6 @@
 #include "tests/support/Params.h"
 #include "tests/support/Signals.h"
 #include "ui/MixerPanel.h"
-#include "ui/OutputMeter.h"
 
 using namespace sqlive;
 using namespace sqlive::app;
@@ -424,23 +423,6 @@ TEST_CASE("the engine keeps each bus's peak until it is asked for it", "[levelch
     CHECK(reader.bus(0).left == 0.0f);                              // taken: it starts again from nothing
     CHECK(reader.bus(99).left == 0.0f);
     CHECK(reader.bus(-1).left == 0.0f);
-}
-
-TEST_CASE("an output's live meter falls 1.5 dB a frame and its clip light stays 2 s", "[levelcheck]") {
-    float next = 0.5f;
-    ui::OutputMeter meter([&next] { return std::exchange(next, 0.0f); });
-    meter.tick(0.0);
-    CHECK(meter.levelDb() > -6.1f);  CHECK(meter.levelDb() < -5.9f);
-    CHECK_FALSE(meter.clipLit());
-    meter.tick(33.0);
-    CHECK(meter.levelDb() > -7.6f);  CHECK(meter.levelDb() < -7.4f);   // let fall by 1.5 dB
-    next = 1.2f;
-    meter.tick(66.0);
-    CHECK(meter.clipLit());
-    meter.tick(1900.0);
-    CHECK(meter.clipLit());
-    meter.tick(2100.0);
-    CHECK_FALSE(meter.clipLit());
 }
 
 // ---- Part effects (the effects plan, Task 9) ----

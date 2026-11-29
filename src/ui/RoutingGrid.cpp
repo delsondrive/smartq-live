@@ -12,7 +12,6 @@
 #include "ui/Format.h"
 #include "ui/Helpers.h"
 #include "ui/OutputLabelPill.h"
-#include "ui/OutputMeter.h"
 #include "ui/RoutingGridParts.h"
 #include "ui/Theme.h"
 
@@ -24,22 +23,16 @@ namespace {
 
 // The mockup's CSS: th and td (padding 7 8, 11 px bold letter-spaced th in dim, a hairline under th and a faint line
 // under td), .grid-route th small (the output's name, 12 px semibold), .lbl-out (11 px bold, padding 1 7, 4 px corners),
-// .bar4 (4 x 14, 2 px corners, 8 px after), .lv (at least 38 wide, padding 1 6, round, 11 px bold mint), .nolv (a faint
-// "·"), td.dot i.block (14 x 2, 1 px corners), .val (a field, 6 px corners, padding 3 8), .addl (12 px semibold mint),
-// .hint (12 px dim), the footer (padding 10 12, gap 14).
+// .bar4 (4 x 14, 2 px corners, 8 px after), .addl (12 px semibold mint), .hint (12 px dim), the footer (padding 10 12,
+// gap 14). Each cell a 16 px checkbox (the .tog's field and hairline, 4 px corners; ticked: mint with a dark tick).
 constexpr int kCellPadX = 8, kCellPadY = 7, kHeaderHeight = 66, kRowHeight = 32;
 constexpr int kMinColumnWidth = 72, kMaxColumnWidth = 140, kMinNameWidth = 150, kMaxNameWidth = 240;
 constexpr int kBarWidth = 4, kBarHeight = 14, kBarGap = 8;
-constexpr int kLevelMinWidth = 38, kLevelPadX = 6, kLevelHeight = 18;
-constexpr int kTrimPadX = 8, kTrimHeight = 20, kBlockWidth = 14, kBlockHeight = 2;
-constexpr int kMeterGap = 4;                                       // between an output's live meter and its trim
+constexpr float kBoxSize = 16.0f, kBoxCorner = 4.0f;
 constexpr int kFooterHeight = 40, kFooterPadX = 12, kFooterGap = 14;
-constexpr int kDragThreshold = 3, kPixelsPerStep = 2;
-constexpr float kDbPerStep = 0.5f;
 constexpr int kMessageMs = 4000;
 
 const juce::String kCornerTitle = juce::String::fromUTF8("ROLE \xe2\x86\x93   OUTPUT MIX \xe2\x86\x92");   // ROLE ↓   OUTPUT MIX →
-const juce::String kNotSent = juce::String::fromUTF8("\xc2\xb7");                                        // ·
 const juce::String kAddRole = "+ Add a role", kAddOutput = "+ Add an output", kOnePerRole = "One output per role";
 const juce::String kHint = "Every song uses these mixes. Using personal mixers instead? Give each role an output of its own: ";
 
@@ -57,23 +50,6 @@ juce::String sampleRateText(double rate) {
 }
 
 juce::String bufferText(int size) { return juce::String(size) + (size >= 512 ? juce::String::fromUTF8(" \xc2\xb7 safest") : juce::String()); }
-
-// An output's trim in its cell and, when it has a bus, its live meter (OutputMeter) just left of it, the two centred
-// together.
-struct TrimPlace { juce::Rectangle<float> box; juce::Rectangle<int> meter; };
-TrimPlace trimPlace(juce::Rectangle<int> cell, const juce::String& trim, bool metered) {
-    const auto font = theme::font(theme::sizeCaption, true);
-    const float meterSpace = metered ? static_cast<float>(OutputMeter::idealWidth + kMeterGap) : 0.0f;
-    const float height = static_cast<float>(kTrimHeight);
-    const float width = std::max(0.0f, std::min(static_cast<float>(cell.getWidth() - 4) - meterSpace,
-                                                widthOf(font, trim) + 2.0f * kTrimPadX));
-    const float left = static_cast<float>(cell.getCentreX()) - 0.5f * (width + meterSpace);
-    const float top = static_cast<float>(cell.getCentreY()) - 0.5f * height;
-    TrimPlace place;
-    place.box = {left + meterSpace, top, width, height};
-    if (metered) place.meter = juce::Rectangle<float>(left, top, static_cast<float>(OutputMeter::idealWidth), height).toNearestInt();
-    return place;
-}
 
 }  // namespace
 
@@ -97,9 +73,7 @@ RoutingState makeRoutingState(const app::Session& session, const app::AudioHost*
         state.device = here->deviceName + " (" + here->deviceType + ")";
 
     for (const auto& out : rig->outputs)
-        state.columns.push_back({out.id, out.name, formatChannels(out.firstChannel, out.stereo), outputLabelName(out.label), out.label,
-                                 out.label == model::OutputLabel::Unused ? juce::String() : formatLevelDb(out.trimDb),
-                                 model::busIndexOf(*rig, out.id, session.outputChannels())});
+        state.columns.push_back({out.id, out.name, formatChannels(out.firstChannel, out.stereo), outputLabelName(out.label), out.label});
 
     // The click, then the cues, then the parts, each in the band's order.
     std::vector<const model::Role*> roles;
@@ -115,12 +89,7 @@ RoutingState makeRoutingState(const app::Session& session, const app::AudioHost*
             RoutingState::Cell cell;
             cell.allowed = model::mayRoute(role->kind, out.label);
             cell.whyNot = model::whyNot(role->kind, out.label);
-            const auto sent = out.mix.find(role->id);
-            cell.sent = cell.allowed && sent != out.mix.end();
-            if (cell.sent) {
-                cell.text = formatDb(sent->second);
-                cell.boosted = toTenth(sent->second) > 0.0f;
-            }
+            cell.sent = cell.allowed && out.mix.count(role->id) > 0;
             row.cells.push_back(cell);
         }
         state.rows.push_back(std::move(row));
@@ -145,7 +114,7 @@ public:
     }
 };
 
-// The outputs' columns: each header, each role's cell, and "Overall level". What the viewport scrolls.
+// The outputs' columns: each header, then each role's checkbox. What the viewport scrolls.
 class RoutingGrid::Body : public juce::Component, public juce::TooltipClient {
 public:
     explicit Body(RoutingGrid& grid) : grid_(grid) {}
@@ -158,7 +127,7 @@ public:
         g.setColour(theme::hairline);
         g.fillRect(0, kHeaderHeight - 1, getWidth(), 1);
         g.setColour(theme::rowLine);
-        for (int r = 0; r <= rows; ++r) g.fillRect(0, kHeaderHeight + (r + 1) * kRowHeight - 1, getWidth(), 1);
+        for (int r = 0; r < rows; ++r) g.fillRect(0, kHeaderHeight + (r + 1) * kRowHeight - 1, getWidth(), 1);
 
         for (int c = 0; c < static_cast<int>(state.columns.size()); ++c) {
             const auto& column = state.columns[static_cast<std::size_t>(c)];
@@ -183,20 +152,6 @@ public:
                                 pillRow.withSizeKeepingCentre(std::min(pillRow.getWidth(), outputLabelPillWidth(column.kind)), kOutputLabelPillHeight));
 
             for (int r = 0; r < rows; ++r) paintCell(g, state.rows[static_cast<std::size_t>(r)].cells[static_cast<std::size_t>(c)], r, c);
-
-            if (column.trim.isNotEmpty()) {
-                const auto cell = grid_.cellBounds(rows, c);
-                const auto font = theme::font(theme::sizeCaption, true);
-                const auto box = trimPlace(cell, column.trim, column.bus >= 0).box;
-                const bool hot = hovered_.part == Part::Trim && hovered_.column == c;
-                g.setColour(hot ? theme::fieldHover : theme::field);
-                g.fillRoundedRectangle(box, theme::radiusField);
-                g.setColour(theme::hairline);
-                g.drawRoundedRectangle(box.reduced(0.5f), theme::radiusField, 1.0f);
-                g.setColour(theme::text);
-                g.setFont(font);
-                g.drawText(column.trim, box.reduced(static_cast<float>(kTrimPadX), 0.0f), juce::Justification::centredRight, false);
-            }
         }
     }
 
@@ -212,9 +167,6 @@ public:
 
     void mouseDown(const juce::MouseEvent& e) override {
         pressed_ = hitAt(e.getPosition());
-        dragging_ = false;
-        steps_ = 0;
-        gesture_ = juce::Uuid().toString();
         if (pressed_.part == Part::Header) {
             const auto id = grid_.state_.columns[static_cast<std::size_t>(pressed_.column)].outputId;
             if (!e.mods.isPopupMenu() && grid_.onOutputPressed && grid_.onOutputPressed(id)) return;
@@ -224,34 +176,14 @@ public:
         if (e.mods.isPopupMenu()) pressed_ = {};
     }
 
-    void mouseDrag(const juce::MouseEvent& e) override {
-        if (pressed_.part != Part::Cell && pressed_.part != Part::Trim) return;
-        const int dy = e.getDistanceFromDragStartY();
-        if (!dragging_ && std::abs(dy) < kDragThreshold) return;
-        dragging_ = true;
-        const int steps = -dy / kPixelsPerStep;
-        if (steps == steps_) return;
-        steps_ = steps;
-        const float delta = static_cast<float>(steps) * kDbPerStep;
-        if (pressed_.part == Part::Cell) grid_.dragCell(pressed_.row, pressed_.column, delta, gesture_);
-        else grid_.dragTrim(pressed_.column, delta, gesture_);
-    }
-
+    // A click ticks or unticks the box: released on the cell it was pressed on.
     void mouseUp(const juce::MouseEvent& e) override {
-        // The second click of a double-click doesn't toggle again: the double-click asks for a number instead.
-        if (pressed_.part == Part::Cell && !dragging_ && e.getNumberOfClicks() < 2 && hitAt(e.getPosition()) == pressed_)
-            grid_.clickCell(pressed_.row, pressed_.column);
+        if (pressed_.part == Part::Cell && hitAt(e.getPosition()) == pressed_) grid_.clickCell(pressed_.row, pressed_.column);
         pressed_ = {};
     }
 
-    void mouseDoubleClick(const juce::MouseEvent& e) override {
-        const auto hit = hitAt(e.getPosition());
-        if (hit.part == Part::Cell) grid_.askCellLevel(hit.row, hit.column);
-        if (hit.part == Part::Trim) grid_.askTrim(hit.column);
-    }
-
 private:
-    enum class Part { None, Header, Cell, Trim };
+    enum class Part { None, Header, Cell };
     struct Hit {
         Part part = Part::None;
         int row = -1, column = -1;
@@ -268,7 +200,6 @@ private:
         const int row = (p.y - kHeaderHeight) / kRowHeight;
         const int rows = static_cast<int>(state.rows.size());
         if (row < rows) return {Part::Cell, row, column};
-        if (row == rows && state.columns[static_cast<std::size_t>(column)].trim.isNotEmpty()) return {Part::Trim, -1, column};
         return {};
     }
 
@@ -277,47 +208,47 @@ private:
         hovered_ = hit;
         const bool allowed = hit.part == Part::Cell
                              && grid_.state_.rows[static_cast<std::size_t>(hit.row)].cells[static_cast<std::size_t>(hit.column)].allowed;
-        setMouseCursor(hit.part == Part::Header ? juce::MouseCursor::PointingHandCursor
-                       : allowed || hit.part == Part::Trim ? juce::MouseCursor::UpDownResizeCursor
-                                                           : juce::MouseCursor::NormalCursor);
+        setMouseCursor(hit.part == Part::Header || allowed ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
         repaint();
     }
 
+    // A box in the cell's middle: empty (the field, a hairline) when the output doesn't get the role, mint with a dark tick
+    // when it does, and only a faint outline when it can't (model::whyNot is its tooltip).
     void paintCell(juce::Graphics& g, const RoutingState::Cell& cell, int row, int column) {
         const auto area = grid_.cellBounds(row, column).toFloat();
-        if (cell.allowed && hovered_.part == Part::Cell && hovered_.row == row && hovered_.column == column) {
+        const bool hot = cell.allowed && hovered_.part == Part::Cell && hovered_.row == row && hovered_.column == column;
+        if (hot) {
             g.setColour(theme::field);
             g.fillRect(area.withTrimmedBottom(1.0f));
         }
+        const auto box = area.withSizeKeepingCentre(kBoxSize, kBoxSize);
         if (!cell.allowed) {
-            g.setColour(juce::Colours::white.withAlpha(0.12f));
-            g.fillRoundedRectangle(area.withSizeKeepingCentre(static_cast<float>(kBlockWidth), static_cast<float>(kBlockHeight)), 1.0f);
-        } else if (!cell.sent) {
-            g.setColour(juce::Colours::white.withAlpha(0.16f));
-            g.setFont(theme::font(theme::sizeBody));
-            g.drawText(kNotSent, area, juce::Justification::centred, false);
-        } else {
-            const auto font = theme::font(theme::sizeCaption, true);
-            const float w = std::min(area.getWidth() - 4.0f, std::max(static_cast<float>(kLevelMinWidth), widthOf(font, cell.text) + 2.0f * kLevelPadX));
-            const auto pill = area.withSizeKeepingCentre(w, static_cast<float>(kLevelHeight));
-            g.setColour(theme::mint.withAlpha(cell.boosted ? 0.3f : 0.14f));
-            g.fillRoundedRectangle(pill, 0.5f * kLevelHeight);
-            g.setColour(theme::mint.withAlpha(0.55f));
-            g.drawRoundedRectangle(pill.reduced(0.5f), 0.5f * kLevelHeight - 0.5f, 1.0f);
-            g.setColour(theme::mint);
-            g.setFont(font);
-            g.drawText(cell.text, pill, juce::Justification::centred, false);
+            g.setColour(juce::Colours::white.withAlpha(0.08f));
+            g.drawRoundedRectangle(box.reduced(0.5f), kBoxCorner, 1.0f);
+            return;
         }
+        if (!cell.sent) {
+            g.setColour(hot ? theme::fieldHover : theme::field);
+            g.fillRoundedRectangle(box, kBoxCorner);
+            g.setColour(hot ? theme::mint.withAlpha(0.55f) : theme::hairline);
+            g.drawRoundedRectangle(box.reduced(0.5f), kBoxCorner, 1.0f);
+            return;
+        }
+        g.setColour(theme::mint);
+        g.fillRoundedRectangle(box, kBoxCorner);
+        juce::Path tick;
+        tick.startNewSubPath(box.getX() + 4.0f, box.getCentreY() + 0.5f);
+        tick.lineTo(box.getX() + 7.0f, box.getBottom() - 4.5f);
+        tick.lineTo(box.getRight() - 3.5f, box.getY() + 4.5f);
+        g.setColour(theme::onAccent);
+        g.strokePath(tick, juce::PathStrokeType(2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
 
     RoutingGrid& grid_;
     Hit pressed_, hovered_;
-    bool dragging_ = false;
-    int steps_ = 0;
-    juce::String gesture_;
 };
 
-// The role names, each with its colour bar, and "Overall level"; what the second viewport shows, level with the rows.
+// The role names, each with its colour bar; what the second viewport shows, level with the rows.
 class RoutingGrid::Names : public juce::Component {
 public:
     explicit Names(RoutingGrid& grid) : grid_(grid) {}
@@ -332,17 +263,12 @@ public:
         g.setColour(theme::hairline);
         g.fillRect(0, kHeaderHeight - 1, getWidth(), 1);
 
-        for (int r = 0; r <= rows; ++r) {
+        for (int r = 0; r < rows; ++r) {
             const auto row = juce::Rectangle<int>(0, kHeaderHeight + r * kRowHeight, getWidth(), kRowHeight);
             g.setColour(theme::rowLine);
             g.fillRect(row.withTop(row.getBottom() - 1));
             auto inside = row.reduced(kCellPadX, 0);
             g.setFont(nameFont());
-            if (r == rows) {
-                g.setColour(theme::dim);
-                g.drawText("Overall level", inside, juce::Justification::centredLeft, false);
-                continue;
-            }
             const auto& role = state.rows[static_cast<std::size_t>(r)];
             const auto bar = inside.removeFromLeft(kBarWidth).withSizeKeepingCentre(kBarWidth, kBarHeight);
             g.setColour(role.colour);
@@ -444,7 +370,7 @@ void RoutingGrid::layoutGrid() {
     auto area = getLocalBounds().reduced(1);
     area.removeFromBottom(kFooterHeight);
     const int columns = static_cast<int>(state_.columns.size()), rows = static_cast<int>(state_.rows.size());
-    const int contentHeight = kHeaderHeight + (rows + 1) * kRowHeight;
+    const int contentHeight = kHeaderHeight + rows * kRowHeight;
 
     // The role names' column: wide enough for the longest name, within limits, and never more than a third of the grid.
     float widest = widthOf(headFont(), kCornerTitle);
@@ -469,31 +395,6 @@ void RoutingGrid::layoutGrid() {
     names_viewport_->setBounds(namesArea.withHeight(viewport_->getViewHeight()));
     names_->setSize(name_width_, contentHeight);
     names_viewport_->setViewPosition(0, viewport_->getViewPositionY());
-    placeMeters();
-}
-
-void RoutingGrid::placeMeters() {
-    const int rows = static_cast<int>(state_.rows.size());
-    std::vector<int> buses;
-    for (const auto& column : state_.columns) buses.push_back(column.trim.isNotEmpty() ? column.bus : -1);
-    if (buses != meter_buses_) {                                  // made again only when the outputs' buses change
-        meters_.clear();
-        meter_buses_ = buses;
-        for (const int bus : buses) {
-            if (bus < 0) {
-                meters_.push_back(nullptr);
-                continue;
-            }
-            meters_.push_back(std::make_unique<OutputMeter>([this, bus] {
-                const auto peak = meter_reader_.bus(bus);
-                return std::max(peak.left, peak.right);
-            }));
-            body_->addAndMakeVisible(*meters_.back());
-        }
-    }
-    for (std::size_t c = 0; c < meters_.size(); ++c)
-        if (meters_[c] != nullptr)
-            meters_[c]->setBounds(trimPlace(cellBounds(rows, static_cast<int>(c)), state_.columns[c].trim, true).meter);
 }
 
 void RoutingGrid::paint(juce::Graphics& g) {
@@ -600,46 +501,6 @@ void RoutingGrid::clickCell(int row, int column) {
     const auto outputId = state_.columns[static_cast<std::size_t>(column)].outputId;
     const auto roleId = state_.rows[static_cast<std::size_t>(row)].roleId;
     setLevel(outputId, roleId, sentLevel(outputId, roleId) ? std::nullopt : std::optional<float>(0.0f), {});
-}
-
-void RoutingGrid::dragCell(int row, int column, float deltaDb, const juce::String& gestureId) {
-    if (!editable()) return;
-    if (gestureId != gestureId_) {
-        if (!juce::isPositiveAndBelow(row, static_cast<int>(state_.rows.size()))
-            || !juce::isPositiveAndBelow(column, static_cast<int>(state_.columns.size())))
-            return;
-        gestureId_ = gestureId;
-        gestureOutputId_ = state_.columns[static_cast<std::size_t>(column)].outputId;
-        gestureRoleId_ = state_.rows[static_cast<std::size_t>(row)].roleId;
-        gestureStartDb_ = sentLevel(gestureOutputId_, gestureRoleId_).value_or(0.0f);
-        gestureRefused_ = false;
-    }
-    if (gestureRoleId_.isEmpty() || gestureRefused_) return;     // a trim's gesture, or one already refused
-    const auto* out = output(gestureOutputId_);
-    const auto* role = session_.model().role(gestureRoleId_);
-    if (out != nullptr && role != nullptr && !model::mayRoute(role->kind, out->label)) {
-        gestureRefused_ = true;
-        say(model::whyNot(role->kind, out->label));
-        return;
-    }
-    setLevel(gestureOutputId_, gestureRoleId_, toTenth(model::clampDb(gestureStartDb_ + deltaDb)), gestureId);
-}
-
-void RoutingGrid::dragTrim(int column, float deltaDb, const juce::String& gestureId) {
-    if (!editable()) return;
-    if (gestureId != gestureId_) {
-        if (!juce::isPositiveAndBelow(column, static_cast<int>(state_.columns.size()))) return;
-        gestureId_ = gestureId;
-        gestureOutputId_ = state_.columns[static_cast<std::size_t>(column)].outputId;
-        gestureRoleId_.clear();
-        const auto* out = output(gestureOutputId_);
-        gestureStartDb_ = out != nullptr ? out->trimDb : 0.0f;
-        gestureRefused_ = false;
-    }
-    if (gestureRoleId_.isNotEmpty()) return;                     // a cell's gesture
-    run("output.set", jsonObject({{"rigId", session_.rigId()}, {"outputId", gestureOutputId_},
-                              {"trimDb", toTenth(model::clampDb(gestureStartDb_ + deltaDb))}}),
-        gestureId);
 }
 
 void RoutingGrid::setOutputChannels(const juce::String& outputId, int firstChannel, bool stereo) {
