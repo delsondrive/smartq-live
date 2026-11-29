@@ -613,12 +613,11 @@ void SongEditorPage::resized() {
     bar_ = edit.removeFromTop(kBarHeight + (twoRows ? kToolsRow : 0));
     arrangementRow_.setBounds(edit.removeFromTop(ArrangementRow::height));
     footer_ = edit.removeFromBottom(kFooterHeight);
-    // The mixer under the tracks, within its limits, and "+ Add parts" between them, always in sight (Edit mode): 56 px, or
-    // down to its one-line 24 px when the tracks would otherwise keep less than their ruler and two lanes (the mixer dragged
-    // tall, whose limit leaves those 24 px; or the smallest window, where the mixer's slim Effects line comes first and the
-    // tracks give the 24 px up).
+    // The mixer under the tracks, within its limits, and "+ Add parts" between them, always in sight (Edit mode). The mixer
+    // leaves the row its 56 px as it leaves the tracks their ruler and two lanes (setReserve); at the smallest window, with
+    // the mixer at its own minimum, the row is one line (at least 24 px) in what is left, never taken from the tracks' lanes.
     const bool withRow = addRow_->isVisible();
-    dock_.setReserve(withRow ? AddPartsRow::compactHeight : 0);
+    dock_.setReserve(withRow ? AddPartsRow::height : 0);
     dock_.setBounds(edit.removeFromBottom(dock_.heightFor(edit.getHeight())));
     const int tracksSpare = edit.getHeight() - EditorMixerDock::minimumTracksHeight();
     const int addRowHeight =

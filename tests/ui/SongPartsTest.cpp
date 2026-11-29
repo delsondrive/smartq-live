@@ -428,11 +428,11 @@ TEST_CASE("the + Add parts row sits under the tracks, above the mixer, in sight 
         page.setBounds(0, 0, w, h);
         auto& row = page.addRow();
         CHECK(row.isVisible());
-        // 56 px. At the smallest window the mixer's slim Effects line and the tracks' ruler and two lanes fill the room
-        // exactly, so the row is its one-line 24 px and the tracks give those 24 px up (they still scroll).
-        CHECK(row.getHeight() == (w == 1100 ? AddPartsRow::compactHeight : AddPartsRow::height));
-        CHECK(page.timeline().getHeight() + row.getHeight() >= BarRuler::height + 2 * PartLane::height);
-        if (w != 1100) CHECK(page.timeline().getHeight() >= BarRuler::height + 2 * PartLane::height);
+        // 56 px; at the smallest window, with the mixer at its own minimum (its Effects box given way), one line of at least
+        // 24 px. The tracks keep their ruler and two lanes at every size.
+        if (w == 1100) CHECK((row.getHeight() >= AddPartsRow::compactHeight && row.getHeight() < AddPartsRow::height));
+        else CHECK(row.getHeight() == AddPartsRow::height);
+        CHECK(page.timeline().getHeight() >= BarRuler::height + 2 * PartLane::height);
         CHECK(page.getLocalBounds().contains(row.getBounds()));
         CHECK(row.getY() == page.timeline().getBottom());          // right under the tracks' scrolling area
         CHECK(row.getBottom() == page.mixerDock().getY());         // and over the mixer

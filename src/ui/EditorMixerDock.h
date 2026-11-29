@@ -24,9 +24,9 @@ namespace sqlive::ui {
 // mockup's on a 1080 screen: the strips' Effects box with its four slots), or half the room when that is less, but never
 // less than the strips need to show their Effects box as its slim line when the tracks can spare it (MixerPanel::
 // minimumHeightWithEffects, within maximumPanelHeight), and never less than a strip needs. So at 1920 x 1080 four slots, at
-// 1280 x 760 a slot or the slim line, and at the smallest window (1100 x 680) the slim line, the tracks keeping the ruler and
-// two lanes; the box gives way before the fader's 120 px (ChannelStrip). Its height and its
-// folded state are this computer's (Settings::editorMixerHeight / editorMixerFolded), written with the session's next
+// 1280 x 760 a slot or the slim line, and at the smallest window (1100 x 680) no box at all, the tracks keeping the ruler and
+// two lanes and the page its "+ Add parts" row (setReserve); the box gives way before the fader's 120 px (ChannelStrip). Its
+// height and its folded state are this computer's (Settings::editorMixerHeight / editorMixerFolded), written with the session's next
 // flush once a drag ends or the fold changes; folding keeps the height, so unfolding brings it back.
 //
 // Selection is linked with the tracks both ways, with one notification each way and no loop. A strip chosen in the mixer
@@ -55,9 +55,8 @@ public:
     int panelHeight() const;                                      // as laid out; 0 folded
     int minimumPanelHeight() const;                               // a whole strip, a 120 px fader
     int maximumPanelHeight() const;                               // in the room last given: the tracks keep two lanes
-    // Room the page keeps between the tracks and the dock (the "+ Add parts" row at its smallest): a panel sized by hand
-    // leaves it, as it leaves the tracks their two lanes (maximumPanelHeight). One never sized by hand keeps its slim
-    // Effects line first, so at the smallest window the tracks give the reserve up.
+    // Room the page keeps between the tracks and the dock (the "+ Add parts" row): the panel's maximum leaves it as well as
+    // the tracks' two lanes (maximumPanelHeight), whether sized by hand or not.
     void setReserve(int height) { reserve_ = std::max(0, height); }
     static int minimumTracksHeight();                             // the ruler and two part lanes
 

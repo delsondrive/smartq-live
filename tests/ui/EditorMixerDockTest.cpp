@@ -166,6 +166,9 @@ TEST_CASE("the splitter drags the panel within its limits at the smallest window
         CHECK(page.timeline().getHeight() >= BarRuler::height + 2 * PartLane::height);
         CHECK(page.lanesViewport().getViewHeight() >= 2 * PartLane::height);
         CHECK(page.timeline().getHeight() < BarRuler::height + 3 * PartLane::height);   // and no more
+        CHECK(page.addRow().isVisible());                         // and "+ Add parts" under them, whole (one line at the smallest)
+        if (w != 1100) CHECK(page.addRow().getHeight() == AddPartsRow::height);
+        CHECK(page.addRow().getHeight() >= AddPartsRow::compactHeight);
 
         dragSplitter(dock, 5000);                                 // as short as it goes: a strip can still be drawn
         CHECK(dock.panelHeight() == dock.minimumPanelHeight());

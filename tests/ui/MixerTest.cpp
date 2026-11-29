@@ -603,7 +603,7 @@ void dragDock(EditorMixerDock& dock, int dy) {
 
 }  // namespace
 
-TEST_CASE("the Song editor's mixer shows the Effects box at its own height: four slots at 1080, at least the slim line below", "[mixer][mixer-fx]") {
+TEST_CASE("the Song editor's mixer shows the Effects box at its own height: four slots at 1080, the slim line when the tracks can spare it", "[mixer][mixer-fx]") {
     // The page under the 62 px top bar in 1920 x 1080, 1280 x 760 and 1100 x 680 windows (the smallest).
     for (const auto& [w, h] : {std::pair{1920, 1018}, std::pair{1280, 698}, std::pair{1100, 618}}) {
         INFO(w << " x " << h);
@@ -614,13 +614,13 @@ TEST_CASE("the Song editor's mixer shows the Effects box at its own height: four
         auto& dock = page.mixerDock();
         auto* keys = dock.mixer().stripAt(2);
         REQUIRE(keys != nullptr);
-        CHECK_FALSE(keys->effectsArea().isEmpty());                // the box, never sized by hand
+        // The box, never sized by hand: as its slim line only when the tracks can spare it. At the smallest window they can't
+        // (their ruler and two lanes, and the "+ Add parts" row under them), so it gives way there; the fader keeps 120 px.
+        CHECK(keys->effectsArea().isEmpty() == (w == 1100));
         if (w == 1920) CHECK(keys->slotsShown() == 4);
-        if (w == 1100) CHECK(keys->slotsShown() == 0);            // the slim line
         CHECK(keys->faderZoneArea().getHeight() >= 120);
-        CHECK(keys->getLocalBounds().contains(keys->effectsArea()));
-        // The tracks keep two lanes; at the smallest window "+ Add parts" (one line) takes 24 px of them, the slim line first.
-        CHECK(page.timeline().getHeight() + (w == 1100 ? page.addRow().getHeight() : 0) >= BarRuler::height + 2 * PartLane::height);
+        if (!keys->effectsArea().isEmpty()) CHECK(keys->getLocalBounds().contains(keys->effectsArea()));
+        CHECK(page.timeline().getHeight() >= BarRuler::height + 2 * PartLane::height);   // the tracks keep two lanes
         CHECK(childrenInside(page));
         // Dragged as short as it goes: the fader keeps its 120 px, the box gives way altogether.
         dragDock(dock, 5000);
