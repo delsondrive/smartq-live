@@ -40,6 +40,11 @@ struct NewSongState {
 NewSongState makeNewSongState(const model::ImportPlan&, const app::Session&, const model::MidiFileContent* midi = nullptr,
                               const model::MidiImportChoice* choice = nullptr);
 
+// "This song needs 2.4 GB of memory. This computer keeps 8 GB for songs, so it may load slowly or not at all." when the
+// song would take more than half of what the song cache keeps (model::bytesInMemory at the session's rate); "" when it
+// fits. The New song and Add parts windows both say it.
+juce::String tooBigWarning(const model::SongDoc&, const app::Session&);
+
 // The mockup's screen 8: the title, a drop strip that adds files, a table of the files with a preview, the role each plays
 // (a choice), where it will be heard in the current rig and a mark; on the right the MidiImportPanel for the plan's MIDI
 // file; and a footer with "Add this song to “<setlist>”", what is still to answer, Cancel and Create song.

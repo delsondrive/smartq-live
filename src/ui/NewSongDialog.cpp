@@ -172,13 +172,16 @@ NewSongState makeNewSongState(const model::ImportPlan& plan, const app::Session&
     if (needing > 0) state.waiting = counted(needing, "file needs a role", "files need a role");
     else if (kept.parts.empty()) state.waiting = "Nothing to import yet";
     state.canCreate = needing == 0 && !kept.parts.empty();
-
-    const auto bytes = model::bytesInMemory(kept, session.sampleRate());
-    const auto budget = session.cache().budgetBytes();
-    if (bytes > budget / 2)
-        state.tooBig = "This song needs " + gigabytes(bytes) + " GB of memory. This computer keeps " + gigabytes(budget)
-                       + " GB for songs, so it may load slowly or not at all.";
+    state.tooBig = tooBigWarning(kept, session);
     return state;
+}
+
+juce::String tooBigWarning(const model::SongDoc& song, const app::Session& session) {
+    const auto bytes = model::bytesInMemory(song, session.sampleRate());
+    const auto budget = session.cache().budgetBytes();
+    if (bytes <= budget / 2) return {};
+    return "This song needs " + gigabytes(bytes) + " GB of memory. This computer keeps " + gigabytes(budget)
+           + " GB for songs, so it may load slowly or not at all.";
 }
 
 // ---- The conversion ----------------------------------------------------------------------------------------------------
