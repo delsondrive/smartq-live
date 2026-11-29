@@ -174,3 +174,11 @@ effects.
 - A stereo part replaced by a mono file (or the other way) takes the new file's channels.
 - Adding several parts: all the files are converted first; if one fails, nothing is added and what was written is
   deleted, so the add is all or nothing.
+
+## Files with more than two channels (decided by the user, 2026-11-28)
+
+A part is mono or stereo. An audio file with more than two channels (5.1, a multi-channel recording) is refused, in the
+New song window, in the Add parts window and for a replace, with the sentence "This file has N channels; a part can be
+mono or stereo." In the two windows it shows as a file that can't be used (its switch off, the sentence as its note); a
+replace says it in the status line and changes nothing. Until now such a file was imported whole and only its first two
+channels were heard, without a word.
