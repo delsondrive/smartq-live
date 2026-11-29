@@ -245,6 +245,11 @@ TEST_CASE("the setup page lays out at every window size, and takes no keys in Sh
             CHECK(page.topBounds().contains(controls[i]->getBounds()));
             for (size_t j = i + 1; j < controls.size(); ++j) CHECK_FALSE(controls[i]->getBounds().intersects(controls[j]->getBounds()));
         }
+        // On one row, the buttons and the pill line up with the dropdowns (under their captions), not with the captions.
+        if (w == 1920) {
+            REQUIRE_FALSE(controls.empty());
+            for (auto* control : controls) CHECK(std::abs(control->getBounds().getCentreY() - controls[0]->getBounds().getCentreY()) <= 1);
+        }
         CHECK(page.problemsBounds().getY() >= page.topBounds().getBottom());
         CHECK(page.grid().getY() >= page.problemsBounds().getBottom());
         CHECK(page.grid().getHeight() >= 200);

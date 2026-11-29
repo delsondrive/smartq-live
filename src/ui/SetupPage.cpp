@@ -458,7 +458,8 @@ void SetupPage::resized() {
     rate_.setBounds(group(rate_label_, "SAMPLE RATE", rateW), controlTop, rateW, kControlHeight);
     buffer_.setBounds(group(buffer_label_, "BUFFER", bufferW), controlTop, bufferW, kControlHeight);
 
-    const int clusterCentre = oneRow ? groupTop + groupHeight / 2 : controlTop + kControlHeight + kBoxPadY + kControlHeight / 2;
+    // On one row, level with the dropdowns under their captions; else on a row of its own under them.
+    const int clusterCentre = controlTop + kControlHeight / 2 + (oneRow ? 0 : kControlHeight + kBoxPadY);
     int right = top_.getRight() - kBoxPadX;
     const auto fromRight = [&](juce::Component& c, int w, int h, int gapBefore) {
         c.setBounds(std::max(top_.getX() + kBoxPadX, right - w), clusterCentre - h / 2, std::min(w, right - top_.getX() - kBoxPadX), h);
