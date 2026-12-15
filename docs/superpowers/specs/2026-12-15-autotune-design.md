@@ -7,9 +7,9 @@ This is the "live mic tracks" project that the effects design (`2026-11-22-effec
 aside. It adds live microphones to Smart Q Live, each with its own effects chain, and a new **Autotune** module. It
 builds on that design's chain, effects window and saved format.
 
-No mockup yet. The look follows the mixer console mockup (`docs/mockups/mixer-console.html`) and the effects mockup
-(`docs/mockups/effects.html`). A mockup of the new pieces (the mic strip, the autotune page, the Mic inputs section in
-Setup) is made and shown to the user before building.
+The mockup is `docs/mockups/live-mics.html` (four frames: `#strips`, `#autotune`, `#setup`, `#show`). The user approved
+it on 2026-12-15. Where this document and the mockup differ, this document wins. The rest of the look follows the mixer
+console and effects mockups.
 
 ## Why
 
@@ -210,17 +210,20 @@ head.
 
 ### The mixer strip for a mic
 
-- In the Mixer's "This song" view and in the Song editor's mixer panel, each mic gets a strip after the parts, before
-  Click and Cues. Its fader is the mic's own level (the rig's).
-- Its **Effects box** shows the rig's modules (the same slots as other strips, marked "every song") and, under a divider,
-  an **Autotune** row for this song: its power dot, "Autotune", and the key ("E minor"), or "+ Autotune" when the song
-  has none.
-- A small input meter beside the gain line shows the level coming in, so a quiet or clipping mic is seen at once.
+- In the Song editor's mixer panel (this song's mix), each mic gets a strip after the parts (`#strips`). Its fader is the
+  mic's own level (the rig's). It has M but no S.
+- Its **Effects box** is labelled **RIG EFFECTS** and holds the rig's modules in the same 4 slots as other strips.
+- **In the pan's place** (a mic has no song pan) sits this song's **Autotune** button: its power dot, "Autotune" and
+  the key ("Em"), or "+ Autotune" when the song has none. A click opens the autotune page, a click on the dot switches it
+  off or on. Putting it there keeps every strip's rows aligned.
+- Under the name, a small **input meter** ("in", a bar and the dB) shows the level coming in, so a quiet or clipping mic
+  is seen at once.
 - On the Outputs page, each output's mix has a strip for each mic role it gets, as for other roles.
 
 ### The effects window on a mic
 
-- The chain column lists the rig's modules, then the Autotune, each labelled "every song" or "this song".
+- The chain column lists the rig's modules under "EVERY SONG · THE RIG'S", then the Autotune under "THIS SONG · <song>"
+  (`#autotune`).
 - **The autotune page:** the controls above, and a **live pitch graph**. Note rows (the scale's notes highlighted)
   scroll past with the sung pitch as one line and the corrected pitch as another, plus a big readout of the note and
   how many cents off it was ("A3 +18 ¢"). It lets the singer see it working and trust it. In the MIDI phase the
@@ -342,4 +345,4 @@ autotune page and the Show-mode Tune button.
 - How "Mic to ears" is worked out from the device's reported delays.
 - The JSON names inside `"autotune"` and `"inputs"` beyond those given.
 - How the load meter reads the audio thread's load, and how dropouts are counted where the driver doesn't report them.
-- The exact look, within the mockup that comes before building.
+- The exact look, within the mockup.
