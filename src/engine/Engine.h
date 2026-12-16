@@ -107,8 +107,9 @@ public:
     // sounding, and 0xFC to each device it started), keeps the mix, keeps the cue unless it was made at another sample
     // rate (that one is dropped, through the garbage queue), and keeps stream time running. Every command not yet taken
     // is dropped, a start included, and what it carries goes through the garbage queue: the control thread sends again
-    // what it still wants (the mix, the follow-on, the cue, part and output effects) once the device has started. Every
-    // song's part effects, and the output effects, are dropped, through the garbage queue.
+    // what it still wants (the mix, the follow-on, the cue, part and output effects, the mics and the songs' tunes) once
+    // the device has started. Every song's part effects and tunes, the output effects and the live mics are dropped,
+    // through the garbage queue.
     void prepare(double sampleRate, int maxBlockFrames);
     // Must only be called while process cannot run, as prepare: when the device stopped by itself (lost, or failed), after a
     // deliberate close or a failed open, and from the host's destructor, before any device starts again. The MIDI can't wait for
@@ -116,8 +117,15 @@ public:
     // to each device the song started, at the stream time the last block ended. The song itself stops at the next
     // prepare, whose own note-offs and stops then find nothing left to send.
     void deviceStopped();
-    // Audio thread: clears out, then renders into the first min(numChannels, kMaxDeviceChannels) of it.
+    // Audio thread: clears out, then renders into the first min(numChannels, kMaxDeviceChannels) of it, with no inputs.
     void process(float* const* out, int numChannels, int frames) noexcept;
+    // The same, with the device's inputs for the live mics (setLiveMics): in[c] for c below numIn, null for an input not
+    // given; inputs past kMaxDeviceChannels are silence. in must not share memory with out, which is cleared first. A
+    // block, after rendering: the outputs' alignment delay (OutputEffects::delay), the mics' voices added
+    // (LiveMics::process, mixInto), then the outputs' chains (OutputEffects::chains) and the meters. The mics are played
+    // in pieces that end where the song's state changes, each with the playing song's tunes and whether a song plays
+    // (songPlays), so what they give never depends on how the device splits blocks.
+    void process(const float* const* in, int numIn, float* const* out, int numOut, int frames) noexcept;
 
     // Control thread (the message thread).
     // The song that start() or a follow-on will play; returns its serial. When the command queue is full the cue is not
@@ -191,6 +199,19 @@ public:
     // its chains, belongs to this engine alone while it holds them: never give the same one (or a chain of it) to anything
     // else in use. false: the command queue was full and nothing was sent.
     bool setOutputEffects(std::shared_ptr<OutputEffects>);
+    // The rig's live mics (LiveMics.h; EngineMics.cpp), played on every block, in every mode, playing or not. As
+    // setOutputEffects: kept across songs, stops and starts; null clears them (and without any, process is as it would be
+    // had they never been); taken at the start of the next block, the ones replaced going back through the garbage queue;
+    // dropped by prepare, through the garbage queue, for the control thread to send again once the device has started.
+    // Made for maxBlockFrames(). One LiveMics belongs to this engine alone while it holds it. false: the command queue
+    // was full and nothing was sent.
+    bool setLiveMics(std::shared_ptr<LiveMics>);
+    // The autotune of the song with this serial for each live mic (SongTunes), null for none. As setPartEffects: for the
+    // playing song at once (the mics read it from the next block); for the cued song kept with the cue and used from its
+    // first sample when it plays (a start or a follow-on); a new cue, or clearing it, drops them; any other serial is
+    // ignored; prepare drops them all, through the garbage queue. Read only while a song plays (songPlays). false: the
+    // command queue was full and nothing was sent.
+    bool setSongTunes(std::uint64_t serial, std::shared_ptr<const SongTunes>);
     // Any thread: how late every output leaves because of its effects (OutputEffects::latencySamples), in samples, as of
     // the last process; 0 without output effects, and after prepare.
     int outputEffectsLatency() const noexcept;
@@ -244,32 +265,33 @@ private:
         enum class Type : std::uint8_t {
             None, Cue, ClearCue, Start, StartAt, StartAtStep, Stop, SetFollowOn, SetMix, SetPartGain, SetPartMute,
             SetPartOverride, SetClickGain, SetPartPan, SetSoloSet, ResendMidi, ChooseStep, SetLoop, SetCueGain, PreviewCue,
-            GoToNext, SetPartEffects, SetOutputEffects
+            GoToNext, SetPartEffects, SetOutputEffects, SetLiveMics, SetSongTunes
         };
         Type type = Type::None;
         std::uint64_t serial = 0;             // the song a cue or a level is for
         std::int64_t index = 0;               // a part, a song time, a step, a follow-on kind or a MIDI device
         double value = 0.0;                   // a gain, a mute, a loop or a solo (non-zero: on), or a gap in seconds
-        std::shared_ptr<const void> object;   // a song, a mix, a cue clip, part effects or output effects
+        std::shared_ptr<const void> object;   // a song, a mix, a cue clip, part effects, output effects, mics or tunes
         std::bitset<kMaxParts> parts{};       // a solo set
     };
 
     // Objects that could not go onto a full garbage queue wait here, in place, for the next block. A block retires at most
-    // kRetiresPerCommand objects per command (a cue replaced: its song and its part effects) and kRetiresPerRender while
-    // rendering, so commands wait while this is nearly full.
+    // kRetiresPerCommand objects per command (a cue replaced: its song, its part effects and its tunes) and
+    // kRetiresPerRender while rendering, so commands wait while this is nearly full.
     // Rendering retires songs that end, and only the songs in the slots at the block's start can: commands, which alone
     // fill the cue, are taken at the start of a block, and a song enters the playing or the fading slot only from the
-    // one before it. So a block's render retires at most kSongSlots songs, each with its part effects, even when the fading
-    // song's fade ends, the playing song ends and its follow-on ends in the same block. Then it retires the clips the cue
-    // voice has finished with, as many as are left of kRetiresPerRender.
+    // one before it. So a block's render retires at most kSongSlots songs, each with its part effects and tunes, even when
+    // the fading song's fade ends, the playing song ends and its follow-on ends in the same block. Then it retires the
+    // clips the cue voice has finished with, as many as are left of kRetiresPerRender. (Mics replaced retire one, within
+    // a command's budget.)
     static constexpr int kHeldCapacity = 16;
     static constexpr int kSongSlots = 3;   // playing_, transition_'s fading song (a crossfade's, or goToNext's) and cued_
-    static constexpr int kRetiresPerSlot = 2;   // a song and its part effects
+    static constexpr int kRetiresPerSlot = 3;   // a song, its part effects and its tunes
     static constexpr int kRetiresPerCommand = kRetiresPerSlot;
     static constexpr int kRetiresPerRender = kRetiresPerSlot * kSongSlots + CuePlayer::kVoices;
     static_assert(kRetiresPerRender >= kRetiresPerSlot * kSongSlots + CuePlayer::kVoices,
-                  "a block's render can retire the playing song, the fading song, the cue (each with its part effects) and "
-                  "a clip per cue voice");
+                  "a block's render can retire the playing song, the fading song, the cue (each with its part effects "
+                  "and tunes) and a clip per cue voice");
     static_assert(kRetiresPerCommand + kRetiresPerRender <= kHeldCapacity, "room for one command and a render");
 
     bool push(Command&&);                 // false: the queue was full, and the command was dropped
@@ -311,15 +333,25 @@ private:
     void report(EngineEvent::Type, std::uint64_t serial, std::int64_t streamTime, bool inGap = false,
                 int step = -1) noexcept;
     void retire(std::shared_ptr<const void>&) noexcept;
-    void retire(SongSlot&) noexcept;   // its song and its part effects
+    void retire(SongSlot&) noexcept;   // its song, its part effects and its tunes
     // Part effects (EnginePartEffects.cpp): SetPartEffects; a slot's own to the garbage queue; prepare's, every one.
     void takePartEffects(Command&) noexcept;
     void retireEffects(SongSlot&) noexcept;
     void dropPartEffects() noexcept;
-    // Output effects (EngineOutputEffects.cpp): SetOutputEffects; prepare's drop; a block's run, after rendering.
+    // Output effects (EngineOutputEffects.cpp): SetOutputEffects; prepare's drop; a block's chains, after the mics.
     void takeOutputEffects(Command&) noexcept;
     void dropOutputEffects() noexcept;
     void runOutputEffects(float* const* out, int channelCount, int frames) noexcept;
+    // Live mics (EngineMics.cpp): SetLiveMics and SetSongTunes; prepare's drops; a song plays for the mics (count-in and
+    // lead-in included, the stop fade too; not stopped, a gap or the tail after its end); and a rendered piece of the
+    // block, out[at, at + frames), at most max_block_ frames: its alignment delay, then the mics' voices added.
+    void takeLiveMics(Command&) noexcept;
+    void takeSongTunes(Command&) noexcept;
+    void retireTunes(SongSlot&) noexcept;
+    void dropLiveMics() noexcept;
+    void dropSongTunes() noexcept;
+    bool songPlays() const noexcept;
+    void playMics(float* const* out, int numChannels, int at, int frames) noexcept;
     void flushHeld() noexcept;
     void publishStatus() noexcept;
     // The block's meters onto the published ones, each bus's from out; then the next block's watched buses (EnginePeaks.cpp).
@@ -373,6 +405,12 @@ private:
     const MixSetup* mix_ = nullptr;
     std::shared_ptr<const void> output_fx_hold_;
     OutputEffects* output_fx_ = nullptr;     // output_fx_hold_'s; the engine is its only user (it plays the chains)
+    std::shared_ptr<const void> mics_hold_;
+    LiveMics* mics_ = nullptr;               // mics_hold_'s; the engine is its only user (it plays them)
+    const float* const* mic_in_ = nullptr;   // this block's inputs, numIn of them (process)
+    int mic_num_in_ = 0;
+    std::vector<const float*> mic_inputs_;   // kMaxDeviceChannels: the inputs from where a piece of the mics begins
+    std::vector<float*> mic_outputs_;        // kMaxDeviceChannels: the outputs from there
     FollowOn follow_;                        // what follows when the playing song ends, read at that moment
     PlayState state_ = PlayState::Stopped;   // Playing during a gap too
     bool in_gap_ = false;                    // silence between a song that ended and its follow-on; playing_ is empty

@@ -12,13 +12,17 @@
 
 namespace sqlive::engine {
 
+struct SongTunes;   // LiveMics.h
+
 // A song the audio thread holds: the playing one, the one fading out, or the cued one. `hold` keeps it alive; `song` is
-// the same object. `effects`: its part effects (Engine::setPartEffects), null for none; its renderer plays them.
+// the same object. `effects`: its part effects (Engine::setPartEffects), null for none; its renderer plays them. `tunes`:
+// its autotune for the live mics (Engine::setSongTunes), null for none; the mics read the playing song's.
 struct SongSlot {
     std::shared_ptr<const void> hold;
     const PreparedSong* song = nullptr;
     std::uint64_t serial = 0;
     std::shared_ptr<PartEffects> effects;
+    std::shared_ptr<const SongTunes> tunes;
 };
 
 // A straight line from 1 down to 0 over `length` samples, `done` of them already played.

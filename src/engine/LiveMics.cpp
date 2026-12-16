@@ -124,8 +124,10 @@ void LiveMics::process(const float* const* in, int numIn, int frames, const Song
             const bool whileStopped = s.whileStopped.load(std::memory_order_relaxed);
             const bool active = (songHas || whileStopped) && !s.tuneOff.load(std::memory_order_relaxed)
                                 && !s.heldDry.load(std::memory_order_relaxed);
+            // New settings only for a mic that will be on: one turning off fades out on the settings it had (a song's
+            // tuned voice at its stop keeps the song's notes, never jumping to the page's).
             const tune::AutotuneSettings& settings = songHas ? *playing->byMic[place] : s.page;
-            if (!s.haveSent || !(settings == s.sent)) {
+            if (!s.haveSent || (active && !(settings == s.sent))) {
                 s.tune->setSettings(settings);
                 s.sent = settings;
                 s.haveSent = true;

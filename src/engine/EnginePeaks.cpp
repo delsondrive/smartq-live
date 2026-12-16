@@ -60,6 +60,14 @@ void Engine::publishMeters(float* const* out, int channelCount, int frames) noex
     peaks_.raise(meter::click(), m.click, m.click);
     peaks_.raise(meter::cues(), m.cues, m.cues);
     m.click = m.cues = 0.0f;
+    // Each live mic's input and strip (LiveMics::process raised them): mono, one value for both sides.
+    for (int k = 0; k < kMaxMics; ++k) {
+        float& input = m.micInput[static_cast<std::size_t>(k)];
+        float& strip = m.mic[static_cast<std::size_t>(k)];
+        if (input != 0.0f) peaks_.raise(meter::micInput(k), input, input);
+        if (strip != 0.0f) peaks_.raise(meter::mic(k), strip, strip);
+        input = strip = 0.0f;
+    }
     // Only the buses watched in this block were raised.
     for (std::uint32_t bits = m.watchedBuses; bits != 0; bits &= bits - 1u) {
         const int b = std::countr_zero(bits);

@@ -41,6 +41,7 @@ void Engine::dropPartEffects() noexcept {
     if (transition_.fading()) {
         SongSlot gone = transition_.release();
         retireEffects(gone);
+        retireTunes(gone);
     }
     retireEffects(playing_);
     retireEffects(cued_);

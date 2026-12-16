@@ -36,7 +36,8 @@ struct SongTunes {
 // so the dry voice is held back by that same delay and switching is a crossfade of two voices in time. The Autotune is on
 // while a song plays that has settings for the mic (its settings), or while the autotune page holds it on when stopped
 // (setTuneWhileStopped, with setTuneSettings' settings); never while the mic's tune is off for tonight or it is held to be
-// heard without effects. Switching crossfades over 20 ms (Autotune). A mic with no delay has no Autotune.
+// heard without effects. Switching crossfades over 20 ms (Autotune); a mic turning off fades out on the settings it had
+// (a song's, at its stop), and takes new ones only as it is on. A mic with no delay has no Autotune.
 //
 // The level and mute, and each mix cell (the mix level × the bus trim × the pan's side), glide with a 10 ms one-pole
 // counted per sample, so what comes out depends only on the input samples, never on how the device splits blocks. The
@@ -81,6 +82,7 @@ public:
     // Any thread. The mic's whole delay in samples, 0 with no autotune (or out of range).
     int delaySamples(int mic) const noexcept;
     int count() const noexcept { return count_; }
+    int maxBlockFrames() const noexcept { return max_block_; }   // make's, at least 1
 
     // Audio thread. Each mic's voice for these frames (at most maxBlockFrames; more are cut to it), from its input channel:
     // in[inputChannel], silence where that is past numIn or null. playing: the playing song's tunes, read only while

@@ -34,10 +34,17 @@ public:
     static std::shared_ptr<OutputEffects> make(std::vector<std::shared_ptr<EffectChain>> byBus, const MixSetup&,
                                                int maxBlockFrames);
 
-    // Audio thread. In place, on the device's channels as the mix lays its buses on them: each bus with a chain through it,
-    // then every bus delayed to the slowest. A bus whose first channel isn't among numChannels, or is null, is left alone;
-    // a stereo bus without its second plays its first alone.
+    // Audio thread. In place, on the device's channels as the mix lays its buses on them: delay, then chains. A bus whose
+    // first channel isn't among numChannels, or is null, is left alone; a stereo bus without its second plays its first
+    // alone. The engine runs the two apart, adding the live mics between them, so a voice skips the alignment delay and
+    // is held back by its output's own chain alone. (Delaying first and then playing the chains gives the same samples in
+    // the steady state as the other way round; a chain's lookahead moved lands latencySamples() later.)
     void process(float* const* out, int numChannels, int frames) noexcept;
+    // Every bus delayed by what the slowest bus's chain holds back more than its own, so all leave together. Any number
+    // of frames.
+    void delay(float* const* out, int numChannels, int frames) noexcept;
+    // Each bus with a chain through it; limitReductionDb then tells what each Limit took in these frames.
+    void chains(float* const* out, int numChannels, int frames) noexcept;
 
     // Any thread. How late every bus leaves, in samples: the most any bus's chain holds back now; 0 with no chain.
     int latencySamples() const noexcept;
@@ -56,7 +63,7 @@ private:
     };
 
     OutputEffects() = default;
-    void play(float* const* out, int numChannels, int at, int frames) noexcept;   // at most max_block_ frames
+    void playChains(float* const* out, int numChannels, int at, int frames) noexcept;   // at most max_block_ frames
 
     std::vector<Bus> buses_;
     int max_block_ = 1;

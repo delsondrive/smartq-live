@@ -22,11 +22,15 @@ void Engine::prepare(double sampleRate, int maxBlockFrames) {
     sample_rate_.store(sampleRate, std::memory_order_relaxed);
     max_block_ = std::max(1, maxBlockFrames);
     max_block_frames_.store(max_block_, std::memory_order_relaxed);
+    dropSongTunes();
     dropPartEffects();
     dropOutputEffects();
+    dropLiveMics();
     envelope_.assign(static_cast<std::size_t>(max_block_), 0.0f);
     click_envelope_.assign(static_cast<std::size_t>(max_block_), 0.0f);
     channels_.assign(static_cast<std::size_t>(kMaxDeviceChannels), nullptr);
+    mic_inputs_.assign(static_cast<std::size_t>(kMaxDeviceChannels), nullptr);
+    mic_outputs_.assign(static_cast<std::size_t>(kMaxDeviceChannels), nullptr);
     for (SongRenderer& renderer : renderers_) renderer.prepare(sampleRate, max_block_);
     transition_.prepare(max_block_);   // the song fading out, if any, is freed here: process isn't running
     cue_buffer_.assign(static_cast<std::size_t>(max_block_), 0.0f);
@@ -189,7 +193,9 @@ double Engine::sampleRate() const noexcept { return sample_rate_.load(std::memor
 
 // ---- Audio thread ------------------------------------------------------------------------------------------------------
 
-void Engine::process(float* const* out, int numChannels, int frames) noexcept {
+void Engine::process(float* const* out, int numChannels, int frames) noexcept { process(nullptr, 0, out, numChannels, frames); }
+
+void Engine::process(const float* const* in, int numIn, float* const* out, int numChannels, int frames) noexcept {
     if (frames <= 0) return;
     if (max_block_ > 0) {   // prepared
         flushHeld();
@@ -206,6 +212,8 @@ void Engine::process(float* const* out, int numChannels, int frames) noexcept {
     if (max_block_ <= 0) return;
 
     retired_ = 0;
+    mic_in_ = in;   // read by playMics, piece by piece
+    mic_num_in_ = in != nullptr ? std::max(0, numIn) : 0;
     const int channelCount = std::min(numChannels, kMaxDeviceChannels);   // any beyond: silence
     for (int offset = 0; offset < frames; offset += max_block_)
         renderChunk(out, channelCount, offset, std::min(max_block_, frames - offset));
@@ -216,7 +224,8 @@ void Engine::process(float* const* out, int numChannels, int frames) noexcept {
             retire(object);
         },
         kRetiresPerRender - retired_);
-    runOutputEffects(out, channelCount, frames);   // after rendering: the bus meters show what leaves
+    mic_in_ = nullptr;
+    runOutputEffects(out, channelCount, frames);   // after rendering and the mics: the bus meters show what leaves
     publishMeters(out, channelCount, frames);
     publishStatus();
 }
@@ -357,6 +366,12 @@ void Engine::handle(Command& command) noexcept {
     case Type::SetOutputEffects:
         takeOutputEffects(command);
         break;
+    case Type::SetLiveMics:
+        takeLiveMics(command);
+        break;
+    case Type::SetSongTunes:
+        takeSongTunes(command);
+        break;
     }
 }
 
@@ -428,7 +443,8 @@ void Engine::takeCue() noexcept {
     playing_.song = cued_.song;
     playing_.serial = cued_.serial;
     playing_.effects = std::move(cued_.effects);
-    cued_ = {};   // its hold and its effects were moved out, so this frees nothing
+    playing_.tunes = std::move(cued_.tunes);   // sent while it was cued: the mics read them from its first sample
+    cued_ = {};   // its hold, its effects and its tunes were moved out, so this frees nothing
     arrangement_.reset(playing_.song);
     xfade_left_ = 0;
     ending_ = false;
@@ -611,6 +627,7 @@ void Engine::retire(std::shared_ptr<const void>& object) noexcept {
 void Engine::retire(SongSlot& slot) noexcept {
     retire(slot.hold);
     retireEffects(slot);
+    retireTunes(slot);
     slot.song = nullptr;
     slot.serial = 0;
 }

@@ -20,4 +20,8 @@ struct TimedAction {
 std::vector<std::vector<float>> renderOffline(Engine&, int channels, std::int64_t frames, int blockFrames,
                                               std::vector<TimedAction> actions = {});
 
+// The same, with the device's inputs: one channel each, read from the start of this call (silence past an input's end).
+std::vector<std::vector<float>> renderOffline(Engine&, const std::vector<std::vector<float>>& inputs, int channels,
+                                              std::int64_t frames, int blockFrames, std::vector<TimedAction> actions = {});
+
 } // namespace sqlive::engine

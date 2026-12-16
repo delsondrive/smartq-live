@@ -33,7 +33,8 @@ void Engine::renderCueAlone(int numChannels, int frames) noexcept {
 
 // Renders out[offset, offset + frames), at most max_block_ frames, which already hold silence. The song can end, the stop
 // fade finish, or a gap run out partway through, and what follows renders from the very next sample: everything is worked
-// out from song time, fade position and gap length, never from where a block begins.
+// out from song time, fade position and gap length, never from where a block begins. Each piece rendered is then delayed
+// and has the live mics added (playMics) before anything moves on, so the mics hear the song as it stood for those samples.
 void Engine::renderChunk(float* const* out, int numChannels, int offset, int frames) noexcept {
     const auto aim = [&](int pos) {
         for (int c = 0; c < numChannels; ++c) channels_[c] = out[c] != nullptr ? out[c] + offset + pos : nullptr;
@@ -50,6 +51,7 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int fra
             if (in_gap_) n = std::min(n, gap_left_);
             if (cue_player_.active()) renderCueAlone(numChannels, static_cast<int>(n));
             renderFading(numChannels, n);
+            playMics(out, numChannels, offset + pos, static_cast<int>(n));
             pos += static_cast<int>(n);
             settleFade(stream_time_ + pos);
             if (!in_gap_) continue;
@@ -63,6 +65,7 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int fra
         else if (xfade_left_ > 0) n = renderCrossfade(numChannels, n, now);
         else n = renderStraight(numChannels, n, now);
         renderFading(numChannels, n);   // the same samples, beside it
+        playMics(out, numChannels, offset + pos, static_cast<int>(n));   // before settle: as the song stood for them
         pos += static_cast<int>(n);
         if (state_ == PlayState::Stopping) fade_pos_ += n;
         settle(stream_time_ + pos);
@@ -71,6 +74,7 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int fra
         aim(pos);
         renderCueAlone(numChannels, frames - pos);
     }
+    playMics(out, numChannels, offset + pos, frames - pos);
     stream_time_ += frames;
 }
 

@@ -265,6 +265,35 @@ TEST_CASE("autotune is on while a song with settings plays, or tune while stoppe
     }
 }
 
+TEST_CASE("a song's tuned voice fading out at its stop keeps the song's target", "[mics]") {
+    // Sung 30 cents under B flat: the song's C major pulls it to A, the page's Chromatic (the default) would pull it to B
+    // flat. The 20 ms fade back to the dry voice after the song stops plays the song's settings, so the pitch the tuned
+    // voice is moved to never jumps towards B flat.
+    const double sung = flat(233.0819, -30.0);
+    const auto note = sungNote(kRate, sung, 1.5);
+    const std::size_t stop = 48000;
+    const Channels playingPart{std::vector<float>(note.begin(), note.begin() + static_cast<std::ptrdiff_t>(stop))};
+    const Channels stoppedPart{std::vector<float>(note.begin() + static_cast<std::ptrdiff_t>(stop), note.end())};
+    SongTunes song;
+    song.byMic[0] = tune::AutotuneSettings{.key = 0, .scale = tune::Scale::Major, .speedMs = 20};
+    auto mics = LiveMics::make({micOn(0, 0, tune::delayFor(tune::Voice::Mid, kRate))}, kRate, kBlock);
+    play(*mics, playingPart, oneBus(), 2, kBlock, &song, true);
+    play(*mics, stoppedPart, oneBus(), 2, kBlock, &song, false);
+
+    std::uint64_t position = 0;
+    std::vector<tune::TuneReading> history(tune::Autotune::kHistory);
+    const int count = mics->readHistory(0, position, history.data(), tune::Autotune::kHistory);
+    const int stopHop = static_cast<int>(stop) / tune::PitchDetector::kHop;
+    REQUIRE(count > stopHop + 100);
+    CHECK(centsBetween(history[static_cast<std::size_t>(stopHop - 1)].correctedHz, 220.0) == Catch::Approx(0.0).margin(5.0));
+    for (int h = stopHop; h < count; ++h) {
+        const auto& r = history[static_cast<std::size_t>(h)];
+        if (!r.voiced) continue;
+        CAPTURE(h);
+        REQUIRE(centsBetween(r.correctedHz, 220.0) == Catch::Approx(0.0).margin(5.0));
+    }
+}
+
 TEST_CASE("the reading and the history follow the mic's autotune", "[mics]") {
     auto mics = LiveMics::make({micOn(0, 0, tune::delayFor(tune::Voice::Mid, kRate)), micOn(0, 0)}, kRate, kBlock);
     mics->setTuneWhileStopped(0, true);

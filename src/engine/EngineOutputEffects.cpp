@@ -4,8 +4,9 @@
 
 #include "engine/OutputEffects.h"
 
-// The Engine's output effects (Engine::setOutputEffects; OutputEffects.h): every output bus's own chain, run on each block
-// after rendering and before the meters. The rest of the Engine is in Engine.cpp.
+// The Engine's output effects (Engine::setOutputEffects; OutputEffects.h): every output bus's alignment delay, run on each
+// piece as it is rendered and before the live mics are added to it (EngineMics.cpp), and its own chain, run on each block
+// after that and before the meters. The rest of the Engine is in Engine.cpp.
 
 namespace sqlive::engine {
 
@@ -32,7 +33,7 @@ void Engine::dropOutputEffects() noexcept {
 }
 
 void Engine::runOutputEffects(float* const* out, int channelCount, int frames) noexcept {
-    if (output_fx_ != nullptr) output_fx_->process(out, channelCount, frames);
+    if (output_fx_ != nullptr) output_fx_->chains(out, channelCount, frames);   // each piece was delayed (playMics)
     output_latency_.store(output_fx_ != nullptr ? output_fx_->latencySamples() : 0, std::memory_order_relaxed);
 }
 

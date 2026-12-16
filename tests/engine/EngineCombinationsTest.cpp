@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -11,12 +12,15 @@
 
 #include "engine/EffectChain.h"
 #include "engine/Engine.h"
+#include "engine/LiveMics.h"
 #include "engine/OfflineRender.h"
 #include "engine/OutputEffects.h"
 #include "engine/PartEffects.h"
 #include "engine/PreparedSong.h"
 #include "tests/support/MidiEvents.h"
 #include "tests/support/Songs.h"
+#include "tests/support/Voices.h"
+#include "tune/PitchShifter.h"
 
 // Transport features against each other: stop, loop, jump, crossfade, go to next and the count-off. Each new transport
 // feature adds its rows here (the stage 3 final review, I7).
@@ -513,4 +517,68 @@ TEST_CASE("part and output effects through a count-off, a gap, a seamless follow
     const float ceiling = std::pow(10.0f, -6.0f / 20.0f);
     for (const auto& channel : out)
         for (float sample : channel) REQUIRE(std::abs(sample) <= ceiling + 1e-6f);
+}
+
+// ---- Live mics with the transport ----
+
+namespace {
+
+// 2/4 at 480 BPM: a bar is 12000 samples. One mono part of 0.05, `bars` bars, one-bar sections played in this
+// arrangement, with `countInBars` of count-in and no click.
+PreparedSong quickSong(const char* id, int bars, int countInBars, std::vector<std::uint16_t> arrangement) {
+    constexpr SamplePos kBar = 12000;
+    auto song = prepareSong(id, TempoMap({{1, 1.0, 480.0, 2, 4}}), countInBars, 0, {{constantAudio(bars * kBar, 0.05f, NAN), 0}},
+                            ClickSetup{.enabled = false}, 48000.0);
+    song.sections.clear();
+    for (int b = 0; b < bars; ++b) song.sections.push_back({b * kBar, (b + 1) * kBar});
+    song.arrangement = std::move(arrangement);
+    finishSections(song);
+    return song;
+}
+
+std::shared_ptr<const SongTunes> tunesOf(sqlive::tune::AutotuneSettings settings) {
+    auto tunes = std::make_shared<SongTunes>();
+    tunes->byMic[0] = settings;
+    return tunes;
+}
+
+} // namespace
+
+TEST_CASE("a tuned mic through a count-in, a jump, a loop, a crossfade and a stop", "[combinations][mics]") {
+    // A voice at 250 Hz (21 cents over B) on the mic, alone on channels 2 and 3. a (C major: to B) from its count-in,
+    // bars 0, 2 (looped once) and 3, then a crossfade of 0.1 s into b (C sharp major: to C), stopped partway into b.
+    namespace tune = sqlive::tune;
+    const auto voice = sungNote(48000.0, 250.0, 2.0);
+    auto run = [&](int block) {
+        Engine e; e.prepare(48000.0, 512);
+        e.setMix(std::make_shared<const MixSetup>(MixSetup{.buses = {{0, true, 1.0f}, {2, true, 1.0f}}, .roleCount = 3,
+                                                           .clickRole = 1, .gain = {1.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f}}));
+        LiveMics::Mic mic;
+        mic.role = 2;
+        mic.delaySamples = tune::delayFor(tune::Voice::Mid, 48000.0);
+        e.setLiveMics(LiveMics::make({mic}, 48000.0, e.maxBlockFrames()));
+        const auto a = e.cue(share(quickSong("a", 4, 1, {0, 2, 3})));   // count-in [0, 12000), bar 0, then bar 2 at 24000
+        e.setSongTunes(a, tunesOf({.key = 0, .scale = tune::Scale::Major, .speedMs = 10}));
+        e.start();  e.setFollowOn({FollowKind::Crossfade, 0.1});
+        return renderOffline(e, std::vector<std::vector<float>>{voice}, 4, 84000, block, {
+            {10, [](Engine& en) {
+                 const auto b = en.cue(share(quickSong("b", 3, 0, {})));
+                 en.setSongTunes(b, tunesOf({.key = 1, .scale = tune::Scale::Major, .speedMs = 10}));
+             }},
+            {26000, [a](Engine& en) { en.setLoop(a, true); }},           // bar 2 again at 36000
+            {38000, [a](Engine& en) { en.setLoop(a, false); }},          // then bar 3 at 48000, crossfading from 55200
+            {70000, [](Engine& en) { en.stop(); }}});                    // into b; its fade over at 72400
+    };
+    const auto out = run(512);
+    for (int block : {1, 64, 128}) {
+        CAPTURE(block);
+        CHECK(run(block) == out);
+    }
+    const auto cents = [&](std::size_t from, double hz) {
+        return centsBetween(measureHz(std::span<const float>(out[2]).subspan(from, 4096), 48000.0), hz);
+    };
+    CHECK(cents(4000, 246.9417) == Catch::Approx(0.0).margin(8.0));     // in a's count-in: tuned to B
+    CHECK(cents(40000, 246.9417) == Catch::Approx(0.0).margin(8.0));    // in the loop
+    CHECK(cents(62000, 261.6256) == Catch::Approx(0.0).margin(8.0));    // b: to C
+    CHECK(cents(78000, 250.0) == Catch::Approx(0.0).margin(8.0));       // stopped: the dry voice
 }

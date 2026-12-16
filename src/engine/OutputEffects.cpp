@@ -41,13 +41,18 @@ std::shared_ptr<OutputEffects> OutputEffects::make(std::vector<std::shared_ptr<E
 }
 
 void OutputEffects::process(float* const* out, int numChannels, int frames) noexcept {
+    delay(out, numChannels, frames);
+    chains(out, numChannels, frames);
+}
+
+void OutputEffects::chains(float* const* out, int numChannels, int frames) noexcept {
     if (out == nullptr || frames <= 0) return;
     largest_.fill(0.0f);
-    for (int at = 0; at < frames; at += max_block_) play(out, numChannels, at, std::min(max_block_, frames - at));
+    for (int at = 0; at < frames; at += max_block_) playChains(out, numChannels, at, std::min(max_block_, frames - at));
     for (std::size_t b = 0; b < buses_.size(); ++b) reduction_[b].store(largest_[b], std::memory_order_relaxed);
 }
 
-void OutputEffects::play(float* const* out, int numChannels, int at, int frames) noexcept {
+void OutputEffects::playChains(float* const* out, int numChannels, int at, int frames) noexcept {
     const auto channel = [&](int c) -> float* { return c >= 0 && c < numChannels && out[c] != nullptr ? out[c] + at : nullptr; };
     for (std::size_t b = 0; b < buses_.size(); ++b) {
         Bus& bus = buses_[b];
@@ -62,19 +67,22 @@ void OutputEffects::play(float* const* out, int numChannels, int at, int frames)
             for (int i = 0; i < frames; ++i) right[i] = static_cast<float>(right_[static_cast<std::size_t>(i)]);
         if (bus.limitSlot >= 0) largest_[b] = std::max(largest_[b], bus.chain->takeLargestReductionDb(bus.limitSlot));
     }
-    if (line_size_ <= 0) return;
+}
 
-    // Each bus held back by what the slowest holds back more than its own chain, so all leave together. Every bus keeps
-    // writing its line, so a delay that changes (a lookahead moved) reads what was played there.
+// Each bus held back by what the slowest holds back more than its own chain, so all leave together. Every bus keeps
+// writing its line, so a delay that changes (a lookahead moved) reads what was played there.
+void OutputEffects::delay(float* const* out, int numChannels, int frames) noexcept {
+    if (out == nullptr || frames <= 0 || line_size_ <= 0) return;
+    const auto channel = [&](int c) -> float* { return c >= 0 && c < numChannels && out[c] != nullptr ? out[c] : nullptr; };
     const int total = latencySamples();
     for (Bus& bus : buses_) {
         const int own = bus.chain ? bus.chain->latencySamples() : 0;
-        const int delay = std::clamp(total - own, 0, line_size_ - 1);
+        const int held = std::clamp(total - own, 0, line_size_ - 1);
         for (int c = 0; c < (bus.stereo ? 2 : 1); ++c) {
             float* samples = channel(bus.firstChannel + c);
             if (samples == nullptr) continue;
             float* line = bus.lines[static_cast<std::size_t>(c)].data();
-            int write = write_, read = write_ - delay;
+            int write = write_, read = write_ - held;
             if (read < 0) read += line_size_;
             for (int i = 0; i < frames; ++i) {
                 line[write] = samples[i];
