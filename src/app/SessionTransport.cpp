@@ -103,6 +103,15 @@ void Session::perform(Action action) {
         refresh();
         break;
     }
+    case Action::TuneOff1: case Action::TuneOff2: case Action::TuneOff3: case Action::TuneOff4: {
+        // The rig's mic at that place; Show mode only (setTuneOffTonight refuses otherwise), nothing without a mic there.
+        const auto place = static_cast<std::size_t>(action) - static_cast<std::size_t>(Action::TuneOff1);
+        const auto now = mics();
+        if (place >= now.size()) return;
+        setTuneOffTonight(now[place].roleId, !now[place].tuneOffTonight);
+        changed();
+        break;
+    }
     case Action::ToggleView:
         stage_view_ = !stage_view_;
         rememberShow();

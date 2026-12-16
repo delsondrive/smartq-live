@@ -65,11 +65,16 @@ MidiSetupState makeMidiSetupState(const app::Session& session, const app::Contro
 
     const app::ControlMap map(model.band().controls);
     const auto learning = input != nullptr ? input->learning() : std::nullopt;
-    for (const auto action : rowActions()) {
+    for (const auto action : rowActions(static_cast<int>(session.mics().size()))) {
         const auto binding = map.bindingFor(action);
         MidiSetupState::Control control;
         control.action = app::actionName(action);
         control.title = app::actionTitle(action);
+        if (action >= app::Action::TuneOff1 && action <= app::Action::TuneOff4) {   // the rig's mic at that place
+            const auto place = static_cast<std::size_t>(action) - static_cast<std::size_t>(app::Action::TuneOff1);
+            const auto mics = session.mics();
+            if (place < mics.size()) control.title = "Autotune off: " + mics[place].name;
+        }
         control.key = app::ControlMap::describeKey(binding);
         control.midi = app::ControlMap::describeMidi(binding);
         if (action == app::Action::Section1) {
@@ -243,7 +248,7 @@ int MidiSetupPage::rowOf(const juce::String& deviceId) const {
 }
 
 std::optional<app::Action> MidiSetupPage::actionOf(int row) const {
-    const auto& actions = rowActions();
+    const auto actions = rowActions(static_cast<int>(session_.mics().size()));
     if (!juce::isPositiveAndBelow(row, static_cast<int>(actions.size()))) return std::nullopt;
     return actions[static_cast<std::size_t>(row)];
 }

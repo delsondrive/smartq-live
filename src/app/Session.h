@@ -45,7 +45,8 @@ enum class Mode { Edit, Show };
 // In model::actionInfos()'s order. What the section actions and GoToNextSongNow do: ShowArrangement and Session::perform.
 enum class Action { Start, Stop, NextSongLater, NextSongEarlier, NextSectionLater, NextSectionEarlier,
                     Section1, Section2, Section3, Section4, Section5, Section6, Section7, Section8, Section9, Section10,
-                    LoopSection, CancelSection, GoToNextSongNow, ToggleView };
+                    LoopSection, CancelSection, GoToNextSongNow, ToggleView,
+                    TuneOff1, TuneOff2, TuneOff3, TuneOff4 };   // appended: the mic at that place in the rig's inputs, Show mode
 enum class Readiness { None, Loading, Ready, Failed };
 enum class SaveState { Saved, Saving, Waiting, Failed };          // Waiting: an edit is held back for the user's answer
 

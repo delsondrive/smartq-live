@@ -6,6 +6,9 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <array>
+
+#include "app/MeterReader.h"
 #include "app/PreShowCheck.h"
 #include "app/Session.h"
 #include "ui/Widgets.h"
@@ -58,6 +61,11 @@ private:
     app::AudioHost* host_;
     std::vector<app::CheckItem> items_;
     juce::String names_;                                          // "<setlist> · <rig>"
+    // What the check has seen of the live mics since the dialog opened: each mic's largest input peak and the largest audio
+    // load (read every recheck, the meters taken once by this reader, never the show's).
+    std::unique_ptr<app::MeterReader> meters_;
+    std::array<float, model::kMaxMics> micPeaks_{};
+    double loadSeen_ = 0.0;
 
     juce::Viewport view_;
     std::unique_ptr<Lines> lines_;

@@ -102,15 +102,16 @@ constexpr int kSections = 10;
 app::Action sectionAction(int i) { return static_cast<app::Action>(static_cast<int>(app::Action::Section1) + i); }
 bool isSection(app::Action a) { return a >= app::Action::Section1 && a <= app::Action::Section10; }
 
-// The table's rows, in app::allActions() order: Section2 … Section10 are Section1's row.
-const std::vector<app::Action>& rowActions() {
-    static const std::vector<app::Action> rows = [] {
-        std::vector<app::Action> all;
-        for (const auto a : app::allActions())
-            if (!isSection(a) || a == app::Action::Section1) all.push_back(a);
-        return all;
-    }();
-    return rows;
+// The table's rows, in app::allActions() order: Section2 … Section10 are Section1's row, and "Autotune off" has a row for
+// each mic the rig has (up to the first `mics`).
+std::vector<app::Action> rowActions(int mics) {
+    std::vector<app::Action> all;
+    for (const auto a : app::allActions()) {
+        if (isSection(a) && a != app::Action::Section1) continue;
+        if (a >= app::Action::TuneOff1 && static_cast<int>(a) - static_cast<int>(app::Action::TuneOff1) >= mics) continue;
+        all.push_back(a);
+    }
+    return all;
 }
 
 // The PHONE column (the mockup's screen 12), from the one list the phone's page is checked against: "✓" for an action the

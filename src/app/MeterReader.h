@@ -64,6 +64,8 @@ public:
     Peak part(int partIndex);
     Peak click();
     Peak cues();
+    Peak micInput(int mic);   // what came in on the mic's device input, before its gain; by its place in the rig's inputs
+    Peak mic(int mic);        // the mic's voice, after its chain and autotune
     Peak roleOnBus(int role, int bus);
     Peak bus(int bus);
 

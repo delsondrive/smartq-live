@@ -26,6 +26,7 @@ const std::vector<ActionInfo>& actionInfos() {
         all.push_back({"cancelSection", "Cancel the choice or loop", key(juce::KeyPress::backspaceKey)});
         all.push_back({"goToNextSongNow", "Go to the next song now", key(0)});
         all.push_back({"toggleView", juce::String::fromUTF8("Main view \xE2\x87\x84 stage view"), key(juce::KeyPress::tabKey)});
+        for (int i = 1; i <= 4; ++i) all.push_back({"tuneOff" + juce::String(i), "Autotune off: mic " + juce::String(i), key(0)});
         return all;
     }();
     return infos;

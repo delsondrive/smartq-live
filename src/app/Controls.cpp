@@ -13,7 +13,7 @@ using model::MidiKind;
 const std::vector<Action>& actions() {
     static const std::vector<Action> all = [] {
         std::vector<Action> every;
-        for (int a = 0; a <= static_cast<int>(Action::ToggleView); ++a) every.push_back(static_cast<Action>(a));
+        for (int a = 0; a <= static_cast<int>(Action::TuneOff4); ++a) every.push_back(static_cast<Action>(a));
         return every;
     }();
     return all;

@@ -22,7 +22,7 @@ juce::String kilohertz(double hertz) {
     return juce::String(khz, std::abs(khz - std::round(khz)) < 0.0005 ? 0 : 1);
 }
 
-CheckItem item(Level level, const char* id, const juce::String& title, const juce::String& detail, const juce::String& fix = {}) {
+CheckItem item(Level level, const juce::String& id, const juce::String& title, const juce::String& detail, const juce::String& fix = {}) {
     return {level, id, title, detail, fix};
 }
 
@@ -233,6 +233,41 @@ void addEffects(std::vector<CheckItem>& items, const Session& session, const mod
 
 }  // namespace
 
+// The live mics (Session::mics; nothing for a rig with none): the ASIO driver they need (a blocker: the show may not start
+// without it), the first mic that reaches a Monitor output late when the buffer is above 128, each mic that heard nothing
+// during the check or whose input isn't on the interface, and an audio load over 80 % during the check.
+static void addMics(std::vector<CheckItem>& items, const Session& session, const CheckInputs& in) {
+    const auto mics = session.mics();
+    if (mics.empty()) return;
+    if (! in.inputsAvailable)
+        items.push_back(item(Level::Blocker, "mics.driver", "Live mics need your interface's ASIO driver",
+                             "Choose the ASIO driver in Setup, or take the mics off this rig."));
+    const auto* rig = session.model().rig(session.rigId());
+    if (in.deviceBuffer > 128 && rig != nullptr)
+        for (const auto& mic : mics) {
+            const bool toEars = std::any_of(rig->outputs.begin(), rig->outputs.end(), [&](const model::OutputDoc& out) {
+                return out.label == model::OutputLabel::Monitor && out.mix.count(mic.roleId) > 0; });
+            if (! toEars) continue;
+            items.push_back(item(Level::Warning, "mics.buffer",
+                                 mic.name + " reaches the in-ears " + juce::String(juce::roundToInt(session.micToEarsMs())) + " ms late",
+                                 "The buffer is " + juce::String(in.deviceBuffer) + " samples. Lower it in Setup for less."));
+            break;                                               // one line, naming the first
+        }
+    if (in.inputsAvailable)
+        for (std::size_t m = 0; m < mics.size() && m < in.micPeaks.size(); ++m) {
+            const auto& mic = mics[m];
+            const bool past = in.deviceInputs > 0 && mic.channel > in.deviceInputs;
+            if (! past && in.micPeaks[m] > 0.0f) continue;
+            const auto level = in.micPeaks[m] > 0.0f ? juce::String(20.0f * std::log10(in.micPeaks[m]), 1) + " dB" : juce::String("-inf dB");
+            items.push_back(item(Level::Warning, "mics.silent." + mic.roleId, mic.name + " heard nothing",
+                                 past ? "Input " + juce::String(mic.channel) + " isn't on this interface."
+                                      : "Input " + juce::String(mic.channel) + " stayed silent. Level " + level + ". Is the mic plugged in and on?"));
+        }
+    if (in.audioLoad > 0.8)
+        items.push_back(item(Level::Warning, "mics.load", "Audio load " + juce::String(juce::roundToInt(100.0 * in.audioLoad)) + " %",
+                             "It was above 80 % during the check. Raise the buffer, or close other programs."));
+}
+
 std::vector<CheckItem> runPreShowCheck(const Session& session, const CheckInputs& in) {
     std::vector<CheckItem> items;
     items.push_back(audioItem(session, in));
@@ -240,6 +275,7 @@ std::vector<CheckItem> runPreShowCheck(const Session& session, const CheckInputs
     addLevels(items, session);
     addLimits(items, session);
     addMidi(items, session);
+    addMics(items, session, in);
     const auto* setlist = session.model().setlist(session.setlistId());
     const auto clips = clipProblems(session, setlist);
     addCues(items, clips.missing);

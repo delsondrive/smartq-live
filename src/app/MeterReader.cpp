@@ -71,6 +71,8 @@ MeterReader::Peak MeterReader::part(int partIndex) { return read(meter::part(par
 MeterReader::Peak MeterReader::click() { return read(meter::click()); }
 MeterReader::Peak MeterReader::cues() { return read(meter::cues()); }
 MeterReader::Peak MeterReader::bus(int bus) { return read(meter::bus(bus)); }
+MeterReader::Peak MeterReader::micInput(int mic) { return read(meter::micInput(mic)); }
+MeterReader::Peak MeterReader::mic(int mic) { return read(meter::mic(mic)); }
 
 MeterReader::Peak MeterReader::roleOnBus(int role, int bus) {
     const int slot = meter::roleOnBus(role, bus);

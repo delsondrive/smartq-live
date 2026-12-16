@@ -211,6 +211,17 @@ void PreShowDialog::recheck() {
         in.deviceChannels = host_->outputChannels();
     }
     in.power = app::powerState();
+    if (host_ != nullptr && host_->isOpen()) {
+        in.inputsAvailable = host_->inputsAvailable();
+        in.deviceInputs = host_->deviceInputCount();
+        loadSeen_ = std::max(loadSeen_, host_->audioLoad());
+    }
+    in.audioLoad = loadSeen_;
+    if (meters_ == nullptr) meters_ = std::make_unique<app::MeterReader>(session_.meters());   // from the first look on
+    for (int m = 0; m < model::kMaxMics; ++m) {
+        micPeaks_[(std::size_t) m] = std::max(micPeaks_[(std::size_t) m], meters_->micInput(m).left);
+        in.micPeaks[(std::size_t) m] = micPeaks_[(std::size_t) m];
+    }
     auto items = app::runPreShowCheck(session_, in);
     go_.setEnabled(app::mayEnterShow(items));
     if (same(items, items_)) return;

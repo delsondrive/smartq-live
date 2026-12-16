@@ -267,3 +267,83 @@ TEST_CASE("a setlist whose prepared audio is over the limit keeps it all, and sa
     CHECK(item->fixLabel.isEmpty());
     CHECK(mayEnterShow(items));
 }
+
+namespace {
+// A mic on the rig, sent to the first Monitor output; its role id.
+juce::String micOnMonitor(Session& s, const juce::String& name) {
+    REQUIRE(s.addMic({}, name));
+    const auto id = s.mics().back().roleId;
+    for (const auto& out : s.model().rig(s.rigId())->outputs)
+        if (out.label == sqlive::model::OutputLabel::Monitor) {
+            REQUIRE(s.commands().run("mix.setLevel", params({{"rigId", s.rigId()}, {"outputId", out.id}, {"roleId", id}, {"db", 0.0}})).ok);
+            break;
+        }
+    return id;
+}
+CheckInputs withMics() { auto in = good(); in.inputsAvailable = true; in.deviceInputs = 8; in.micPeaks = {0.5f, 0.5f, 0.5f, 0.5f}; return in; }
+}  // namespace
+TEST_CASE("a rig with no mics has no mic lines", "[preshow]") {
+    DemoSession d;
+    auto in = good(); in.inputsAvailable = false; in.audioLoad = 0.95;
+    const auto items = runPreShowCheck(*d.session, in);
+    CHECK(find(items, "mics.driver") == nullptr);  CHECK(find(items, "mics.buffer") == nullptr);
+    CHECK(find(items, "mics.load") == nullptr);
+    CHECK(mayEnterShow(items));
+}
+TEST_CASE("mics need the ASIO driver, and the show may not start without it", "[preshow]") {
+    DemoSession d; auto& s = *d.session;
+    micOnMonitor(s, "Lead vox");
+    auto in = withMics(); in.inputsAvailable = false;
+    auto items = runPreShowCheck(s, in);
+    REQUIRE(find(items, "mics.driver") != nullptr);
+    CHECK(find(items, "mics.driver")->level == CheckItem::Level::Blocker);
+    CHECK(find(items, "mics.driver")->title == "Live mics need your interface's ASIO driver");
+    CHECK_FALSE(mayEnterShow(items));
+    items = runPreShowCheck(s, withMics());
+    CHECK(find(items, "mics.driver") == nullptr);
+    CHECK(mayEnterShow(items));
+}
+TEST_CASE("a big buffer says how late a mic reaches the in-ears", "[preshow]") {
+    DemoSession d; auto& s = *d.session;
+    micOnMonitor(s, "Lead vox");
+    auto in = withMics();  in.deviceBuffer = 128;
+    CHECK(find(runPreShowCheck(s, in), "mics.buffer") == nullptr);
+    in.deviceBuffer = 256;
+    const auto items = runPreShowCheck(s, in);
+    const auto* line = find(items, "mics.buffer");
+    REQUIRE(line != nullptr);
+    CHECK(line->level == CheckItem::Level::Warning);
+    CHECK(line->title.startsWith("Lead vox reaches the in-ears "));
+    CHECK(line->title.endsWith(" ms late"));
+    CHECK(mayEnterShow(items));
+}
+TEST_CASE("a mic that heard nothing, or has no input on the interface, is named", "[preshow]") {
+    DemoSession d; auto& s = *d.session;
+    const auto lead = micOnMonitor(s, "Lead vox");
+    const auto bv = micOnMonitor(s, "BV 1");
+    auto in = withMics();
+    CHECK(find(runPreShowCheck(s, in), ("mics.silent." + lead).toRawUTF8()) == nullptr);
+    in.micPeaks[1] = 0.0f;
+    auto items = runPreShowCheck(s, in);
+    CHECK(find(items, ("mics.silent." + lead).toRawUTF8()) == nullptr);
+    const auto* silent = find(items, ("mics.silent." + bv).toRawUTF8());
+    REQUIRE(silent != nullptr);
+    CHECK(silent->level == CheckItem::Level::Warning);
+    CHECK(silent->title.contains("BV 1"));
+    CHECK(mayEnterShow(items));
+    s.setMicInput(bv, 6);  in = withMics();  in.deviceInputs = 4;       // the interface has 4 inputs: mic 2 is on input 6
+    silent = find(runPreShowCheck(s, in), ("mics.silent." + bv).toRawUTF8());
+    REQUIRE(silent != nullptr);
+    CHECK(silent->detail.contains("Input 6 isn't on this interface."));
+}
+TEST_CASE("an audio load over 80 % during the check is a warning", "[preshow]") {
+    DemoSession d; auto& s = *d.session;
+    micOnMonitor(s, "Lead vox");
+    auto in = withMics();  in.audioLoad = 0.8;
+    CHECK(find(runPreShowCheck(s, in), "mics.load") == nullptr);
+    in.audioLoad = 0.85;
+    const auto* load = find(runPreShowCheck(s, in), "mics.load");
+    REQUIRE(load != nullptr);
+    CHECK(load->level == CheckItem::Level::Warning);
+    CHECK(load->title.contains("85"));
+}

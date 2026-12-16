@@ -397,3 +397,22 @@ TEST_CASE("a song start's whole chase to three pedalboards still knows its first
         }
     CHECK(echo.isEcho(boards[0], juce::MidiMessage::programChange(1, 7), 5.010));   // 360 later, still known as an echo
 }
+
+TEST_CASE("tuneOff1 to 4 are actions at the end, and a binding for one toggles that place's mic in Show mode", "[controls]") {
+    CHECK(actionName(Action::TuneOff1) == "tuneOff1");  CHECK(actionName(Action::TuneOff4) == "tuneOff4");
+    CHECK(actionTitle(Action::TuneOff2) == "Autotune off: mic 2");
+    CHECK(static_cast<int>(Action::TuneOff1) == static_cast<int>(Action::ToggleView) + 1);
+    CHECK(actionFromName("tuneOff3") == Action::TuneOff3);
+    DemoSession d; auto& s = *d.session;
+    REQUIRE(s.addMic({}, "Lead vox"));
+    const auto id = s.mics()[0].roleId;
+    s.perform(Action::TuneOff1);
+    CHECK_FALSE(s.tuneOffTonight(id));                           // Edit mode: nothing
+    s.enterShow();
+    s.perform(Action::TuneOff4);                                 // no mic at place 4: nothing
+    CHECK_FALSE(s.tuneOffTonight(id));
+    s.perform(Action::TuneOff1);
+    CHECK(s.tuneOffTonight(id));
+    s.perform(Action::TuneOff1);
+    CHECK_FALSE(s.tuneOffTonight(id));
+}
