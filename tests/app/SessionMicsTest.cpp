@@ -212,6 +212,35 @@ TEST_CASE("editing autotune while its song plays sends new SongTunes, heard at o
     CHECK(s.readTuneHistory(id, position, history.data(), 64) > 0);
 }
 
+TEST_CASE("an autotune knob step sends only new SongTunes: the song that plays and the cue are kept", "[session-mics]") {
+    DemoSession d; auto& s = *d.session;
+    const auto id = addMic(s, "Lead vox");
+    const auto songId = d.setlist().entries[0].songId;
+    REQUIRE(s.addAutotune(songId, id));
+    s.playSong(songId, 0.0);
+    REQUIRE(s.now().playingSongId == songId);
+    const std::vector<float> input(8192, 0.0f);
+    feed(s, input, 0, 4096);
+    const auto before = s.engine().status();
+    REQUIRE(before.playingSerial != 0);
+    const auto songsBuilt = s.preparedBuilds();
+    const auto built = s.micsBuilt();
+    auto doc = *s.autotune(songId, id);
+    for (const double speed : {30.0, 40.0, 50.0}) {
+        doc.speedMs = speed;
+        s.setAutotune(songId, id, doc, "knob");
+        feed(s, input, 4096, 1024);
+    }
+    REQUIRE(s.switchAutotune(songId, id, false));                // a switch is a setting too
+    feed(s, input, 5120, 1024);
+    const auto after = s.engine().status();
+    CHECK(after.playingSerial == before.playingSerial);          // the same PreparedSong: not built again, not cued again
+    CHECK(after.cuedSerial == before.cuedSerial);
+    CHECK(after.songTime > before.songTime);                     // and it played on
+    CHECK(s.preparedBuilds() == songsBuilt);                     // no song was built again for it
+    CHECK(s.micsBuilt() == built);
+}
+
 TEST_CASE("a setting changes the chains that play; only a change of kinds or delay makes the mics again", "[session-mics]") {
     DemoSession d; auto& s = *d.session;
     const auto id = addMic(s, "Lead vox");

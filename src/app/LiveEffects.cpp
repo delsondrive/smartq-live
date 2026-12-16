@@ -24,6 +24,8 @@ bool sameKinds(std::span<const engine::EffectKind> kinds, const std::vector<engi
 bool sameApartFromEffects(model::SongDoc a, model::SongDoc b) {
     for (auto& part : a.parts) part.effects.clear();
     for (auto& part : b.parts) part.effects.clear();
+    a.autotune.clear();                                          // the engine has it as SongTunes (Session::tunesOf)
+    b.autotune.clear();
     return a == b;
 }
 

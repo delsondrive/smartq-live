@@ -32,7 +32,8 @@ struct EffectsTarget {
 };
 
 // Two songs as the engine plays them, the parts' effects aside: no PreparedSong holds those, as Edit mode plays them live and
-// Show mode from the cache's prepared audio. So a change of effects alone never builds a song again, nor cues it again.
+// Show mode from the cache's prepared audio; nor the mics' autotune, which goes to the engine as SongTunes. So a change of
+// effects or autotune alone never builds a song again, nor cues it again.
 bool sameApartFromEffects(model::SongDoc, model::SongDoc);
 
 // The chains the engine plays live, kept on the message thread so that a change of settings goes into the chains that play
