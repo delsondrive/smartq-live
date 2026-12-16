@@ -305,6 +305,33 @@ TEST_CASE("the mics publish their input and strip meters", "[engine][mics]") {
     CHECK(e.takePeak(meter::mic(0)) == MeterPeak{});   // taken
 }
 
+TEST_CASE("a mic raises its role meter on each watched bus it reaches, for its strip on an output's page", "[engine][mics]") {
+    Engine e;
+    e.prepare(kRate, kBlock);
+    e.setMix(micMix(0.5f));                                       // the mic reaches bus 1 at 0.5, never bus 0
+    auto mics = oneMic(true);
+    e.setLiveMics(mics);
+    e.watchBus(0);
+    e.watchBus(1);                                                // measured from the next block
+    renderOffline(e, Channels{std::vector<float>(2048, -0.4f)}, 4, 2048, kBlock);
+    const MeterPeak onBus = e.takePeak(meter::roleOnBus(2, 1));
+    CHECK(onBus.left == Catch::Approx(0.2f));
+    CHECK(onBus.right == Catch::Approx(0.2f));
+    CHECK(e.takePeak(meter::roleOnBus(2, 0)) == MeterPeak{});    // a bus it doesn't reach stays still
+
+    // Through the output's own pan on a stereo bus, each side as it is sent there.
+    auto panned = std::make_shared<MixSetup>(*micMix(0.5f));
+    panned->pan = {0, 0, 0, 0, 0, 100};                           // role 2 on bus 1, hard right
+    panned->panOwn = {0, 0, 0, 0, 0, 1};
+    e.setMix(panned);
+    renderOffline(e, Channels{std::vector<float>(4096, -0.4f)}, 4, 4096, kBlock);
+    (void) e.takePeak(meter::roleOnBus(2, 1));                    // the glide to the new pan
+    renderOffline(e, Channels{std::vector<float>(2048, -0.4f)}, 4, 2048, kBlock);
+    const MeterPeak right = e.takePeak(meter::roleOnBus(2, 1));
+    CHECK(right.left < 0.01f);
+    CHECK(right.right > 0.19f);
+}
+
 TEST_CASE("process with mics allocates and frees nothing", "[engine][mics]") {
     dsp::GateSettings gate;
     const std::vector<ModuleSettings> modules{gate};

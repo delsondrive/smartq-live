@@ -5,6 +5,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "model/Routing.h"
 #include "tests/support/DemoSession.h"
 #include "tests/support/Params.h"
 #include "ui/ChannelStrip.h"
@@ -150,6 +151,9 @@ TEST_CASE("an output view has a strip for each mic that output sends, and no oth
             CHECK(strip.pan.has_value());                         // a role strip: pan, Follow
             CHECK_FALSE(strip.mic);
             CHECK(strip.meter.kind == MixerState::Meter::Kind::RoleOnBus);
+            // The row LiveMics raises for the mic (model::roleIndex, as the session builds it) on this output's bus.
+            CHECK(strip.meter.index == model::roleIndex(s.model().band(), sent));
+            CHECK(strip.meter.bus == 0);
             CHECK(strip.group == 2);
         }
     CHECK(mics == 1);

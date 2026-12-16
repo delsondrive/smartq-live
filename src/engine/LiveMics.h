@@ -94,8 +94,10 @@ public:
     // Audio thread, after process with the same frames. Adds each mic's voice into each bus of the mix at its role's cell
     // (mix.at(role, bus) × the bus trim), placed on a stereo bus by balanceGains of the output's own pan for the role
     // (panOwnAt), else centred; a mono bus takes it as it is. A bus whose first channel isn't among numChannels, or is
-    // null, gets nothing; a stereo bus without its second channel gets its first alone.
-    void mixInto(float* const* out, int numChannels, int frames, const MixSetup& mix) noexcept;
+    // null, gets nothing; a stereo bus without its second channel gets its first alone. meters, when given, has each mic's
+    // role-on-bus peaks raised on its watched buses (what the mic puts into that bus: its voice through the cell, each side;
+    // a mono bus's one value on both), as SongRenderer raises a role's for its parts.
+    void mixInto(float* const* out, int numChannels, int frames, const MixSetup& mix, BlockMeters* meters = nullptr) noexcept;
 
 private:
     struct Smoothed {

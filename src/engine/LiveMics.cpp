@@ -165,7 +165,7 @@ void LiveMics::process(const float* const* in, int numIn, int frames, const Song
     started_ = true;
 }
 
-void LiveMics::mixInto(float* const* out, int numChannels, int frames, const MixSetup& mix) noexcept {
+void LiveMics::mixInto(float* const* out, int numChannels, int frames, const MixSetup& mix, BlockMeters* meters) noexcept {
     frames = std::min(frames, max_block_);
     if (frames <= 0) return;
     const int busCount = std::min(static_cast<int>(mix.buses.size()), kMaxBuses);
@@ -182,9 +182,22 @@ void LiveMics::mixInto(float* const* out, int numChannels, int frames, const Mix
     bus_count_ = busCount;
 
     const auto channel = [&](int c) -> float* { return out != nullptr && c >= 0 && c < numChannels ? out[c] : nullptr; };
+    const std::uint32_t watched = meters != nullptr ? meters->watchedBuses : 0u;
     for (int m = 0; m < count_; ++m) {
         State& s = mics_[static_cast<std::size_t>(m)];
         const float* voice = s.voice.data();
+        // What the mic puts into each watched bus, for its strip's meter on that output's page (as SongRenderer does for a
+        // role's parts): its voice through the bus's cell, on each side, whether or not the device has the channel.
+        const bool metered = watched != 0u && s.mic.role >= 0 && s.mic.role < kMaxRoles;
+        float voicePeak = 0.0f;
+        if (metered)
+            for (int i = 0; i < frames; ++i) voicePeak = std::max(voicePeak, std::abs(voice[i]));
+        const auto meter = [&](int b, float leftPeak, float rightPeak) {
+            if (!metered || (watched & (1u << static_cast<unsigned>(b))) == 0u) return;
+            const std::size_t c = static_cast<std::size_t>(s.mic.role) * kMaxBuses + static_cast<std::size_t>(b);
+            meters->roleLeft[c] = std::max(meters->roleLeft[c], leftPeak);
+            meters->roleRight[c] = std::max(meters->roleRight[c], rightPeak);
+        };
         for (int b = 0; b < kMaxBuses; ++b) {
             Smoothed& left = s.cells[static_cast<std::size_t>(b) * 2];
             Smoothed& right = s.cells[static_cast<std::size_t>(b) * 2 + 1];
@@ -208,8 +221,10 @@ void LiveMics::mixInto(float* const* out, int numChannels, int frames, const Mix
             float* l = b < busCount ? channel(bus_first_[static_cast<std::size_t>(b)]) : nullptr;
             float* r = b < busCount && bus_stereo_[static_cast<std::size_t>(b)] ? channel(bus_first_[static_cast<std::size_t>(b)] + 1)
                                                                                 : nullptr;
+            const bool stereo = b < busCount && bus_stereo_[static_cast<std::size_t>(b)];
             if (!moving) {
                 const float gl = static_cast<float>(left.value), gr = static_cast<float>(right.value);
+                meter(b, voicePeak * std::abs(gl), voicePeak * std::abs(stereo ? gr : gl));   // a mono bus: one value, both sides
                 if (l != nullptr)
                     for (int i = 0; i < frames; ++i) l[i] += voice[i] * gl;
                 if (r != nullptr)
@@ -217,12 +232,17 @@ void LiveMics::mixInto(float* const* out, int numChannels, int frames, const Mix
                 continue;
             }
             // Gliding: on every sample, whether or not the device has the channel, so the glide keeps the same time.
+            float leftPeak = 0.0f, rightPeak = 0.0f;
             for (int i = 0; i < frames; ++i) {
                 step(left);
                 step(right);
-                if (l != nullptr) l[i] += voice[i] * static_cast<float>(left.value);
-                if (r != nullptr) r[i] += voice[i] * static_cast<float>(right.value);
+                const float onLeft = voice[i] * static_cast<float>(left.value), onRight = voice[i] * static_cast<float>(right.value);
+                if (l != nullptr) l[i] += onLeft;
+                if (r != nullptr) r[i] += onRight;
+                leftPeak = std::max(leftPeak, std::abs(onLeft));
+                rightPeak = std::max(rightPeak, std::abs(onRight));
             }
+            meter(b, leftPeak, stereo ? rightPeak : leftPeak);
         }
     }
 }

@@ -86,7 +86,7 @@ void Engine::playMics(float* const* out, int numChannels, int at, int frames) no
             for (int c = 0; c < numChannels; ++c)
                 if (mic_outputs_[static_cast<std::size_t>(c)] != nullptr) mic_outputs_[static_cast<std::size_t>(c)] += most;
         mics_->process(mic_inputs_.data(), inputs, n, tunes, plays, block_meters_.get());
-        if (mix_ != nullptr) mics_->mixInto(mic_outputs_.data(), numChannels, n, *mix_);
+        if (mix_ != nullptr) mics_->mixInto(mic_outputs_.data(), numChannels, n, *mix_, block_meters_.get());
     }
 }
 
