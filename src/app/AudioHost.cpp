@@ -242,6 +242,9 @@ void AudioHost::followRigInputs() {
     if (!running_) return;                                       // closed on purpose: nothing opens by itself
     const auto status = engine_.status();
     if (status.state != engine::PlayState::Stopped || status.inGap) return;   // never mid-song: asked again at the stop
+    // Nor just after Start: the engine still says Stopped until its next block takes the queued start, but the song is
+    // already the session's to play. Asked again at the stop.
+    if (session_.now().playing) return;
     if (onReopenForInputs) onReopenForInputs();
     else openFromRig();
 }

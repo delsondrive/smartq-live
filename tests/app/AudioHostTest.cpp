@@ -296,6 +296,23 @@ TEST_CASE("a mic added or moved higher on an open device opens it again with its
     CHECK(asked == std::vector<int>{1, 4, 6, 8});
     CHECK(host.deviceInputCount() == 0);                           // no real device open
 }
+TEST_CASE("a mic moved just after Start is pressed waits for the stop, though the engine hasn't started yet", "[audiohost]") {
+    DemoSession d; app::AudioHost host(*d.session); auto& s = *d.session;
+    REQUIRE(s.commands().run("rig.setDevice", params({{"rigId", s.rigId()}, {"computerId", s.settings().computerName()},
+                                                      {"deviceType", "ASIO"}, {"deviceName", "Interface"}})).ok);
+    int asked = 0;
+    host.onReopenForInputs = [&] { ++asked; host.deviceOpened(AudioHost::choiceFor(*s.model().rig(s.rigId()), *s.thisComputer())); };
+    host.deviceOpened(AudioHost::choiceFor(*s.model().rig(s.rigId()), *s.thisComputer()));
+    REQUIRE(s.addMic({}, "Lead vox"));
+    host.followRigInputs();
+    REQUIRE(asked == 1);
+    s.playSong(d.setlist().entries[0].songId, 0.0);                // the start is queued: no block has run yet
+    REQUIRE(s.engine().status().state == engine::PlayState::Stopped);
+    s.setMicInput(s.mics()[0].roleId, 4);
+    host.followRigInputs();
+    CHECK(asked == 1);                                             // the song is about to play: never reopen under it
+}
+
 TEST_CASE("a device closed on purpose isn't opened again for a mic added after", "[audiohost]") {
     DemoSession d; app::AudioHost host(*d.session); auto& s = *d.session;
     REQUIRE(s.commands().run("rig.setDevice", params({{"rigId", s.rigId()}, {"computerId", s.settings().computerName()},
