@@ -124,13 +124,21 @@ add_library(smartq_dsp STATIC ${SQLIVE_DSP_SOURCES})
 target_compile_features(smartq_dsp PUBLIC cxx_std_20)
 target_include_directories(smartq_dsp PUBLIC "${CMAKE_SOURCE_DIR}/src")
 
+# The autotune's pitch work: plain C++, no JUCE, namespace sqlive::tune, included as "tune/X.h". Linked into the engine
+# (and through it into everything that links the engine) and into the tests.
+file(GLOB SQLIVE_TUNE_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/tune/*.cpp")
+add_library(sqlive_tune STATIC ${SQLIVE_TUNE_SOURCES})
+target_compile_features(sqlive_tune PUBLIC cxx_std_20)
+target_include_directories(sqlive_tune PUBLIC "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(sqlive_tune PRIVATE juce::juce_recommended_warning_flags)
+
 # The engine: timing and mixing with no JUCE in it.
 file(GLOB SQLIVE_ENGINE_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/engine/*.cpp")
 add_library(sqlive_engine STATIC ${SQLIVE_ENGINE_SOURCES})
 target_compile_features(sqlive_engine PUBLIC cxx_std_20)
 target_include_directories(sqlive_engine PUBLIC "${CMAKE_SOURCE_DIR}/src")
 # An interface target: it adds JUCE's recommended warning flags and nothing else, so the engine stays JUCE-free.
-target_link_libraries(sqlive_engine PUBLIC smartq_dsp PRIVATE juce::juce_recommended_warning_flags)
+target_link_libraries(sqlive_engine PUBLIC smartq_dsp sqlive_tune PRIVATE juce::juce_recommended_warning_flags)
 
 # Tests
 # As with the app's sources, a test file ending _windows.cpp is built on Windows only and _posix.cpp everywhere else. A
@@ -148,6 +156,7 @@ target_link_libraries(sqlive_tests
     PRIVATE
         SmartQLiveAssets
         sqlive_engine
+        sqlive_tune
         juce::juce_audio_utils
         juce::juce_gui_extra
         juce::juce_cryptography
