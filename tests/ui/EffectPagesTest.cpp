@@ -54,6 +54,7 @@ struct Changed { const char* kind; const char* field; double value; };
 constexpr Changed kChanged[] = {
     {"eq", "output_gain", -7.5}, {"dynamic", "threshold", -23.0}, {"deess", "frequency", 7300.0},
     {"width", "width", 143.0},   {"transient", "attack", 5.5},    {"limit", "ceiling", -1.7},
+    {"gate", "threshold", -31.0},
 };
 
 }  // namespace

@@ -8,6 +8,7 @@
 
 #include "dsp/DeEssModule.h"
 #include "dsp/DynamicModule.h"
+#include "dsp/GateModule.h"
 #include "dsp/LimitModule.h"
 #include "dsp/TransientModule.h"
 #include "dsp/Types.h"
@@ -15,7 +16,7 @@
 #include "ui/fx/params/ParameterRanges.h"
 #include "ui/fx/params/Slots.h"
 
-// Copied from Smart Q (smarteq_vst src/plugin/Parameters.h) and adapted for Smart Q Live: the six kinds Live plays, a layout made for
+// Copied from Smart Q (smarteq_vst src/plugin/Parameters.h) and adapted for Smart Q Live: the seven kinds Live plays, a layout made for
 // the slots of one chain, and none of the plug-in's saved state properties (Live keeps its effects in its own documents).
 
 namespace smartq {
@@ -83,12 +84,14 @@ struct ModuleParams {
 };
 
 using DynamicParams = ModuleParams<dsp::DynamicSettings>;
+using GateParams = ModuleParams<dsp::GateSettings>;
 using DeEssParams = ModuleParams<dsp::DeEssSettings>;  // never listening: Listen isn't a parameter
 using LimitParams = ModuleParams<dsp::LimitSettings>;
 using WidthParams = ModuleParams<dsp::WidthSettings>;
 using TransientParams = ModuleParams<dsp::TransientSettings>;
 
 template <> dsp::DynamicSettings DynamicParams::read() const noexcept;
+template <> dsp::GateSettings GateParams::read() const noexcept;
 template <> dsp::DeEssSettings DeEssParams::read() const noexcept;
 template <> dsp::LimitSettings LimitParams::read() const noexcept;
 template <> dsp::WidthSettings WidthParams::read() const noexcept;
@@ -99,6 +102,7 @@ DynamicParams lookupDynamicParams(const juce::AudioProcessorValueTreeState&, int
 
 // Each `slot` is one of that type's slots.
 dsp::DynamicSettings readDynamic(const juce::AudioProcessorValueTreeState&, int slot);
+dsp::GateSettings readGate(const juce::AudioProcessorValueTreeState&, int slot);
 dsp::DeEssSettings readDeEss(const juce::AudioProcessorValueTreeState&, int slot);
 dsp::LimitSettings readLimit(const juce::AudioProcessorValueTreeState&, int slot);
 dsp::WidthSettings readWidth(const juce::AudioProcessorValueTreeState&, int slot);

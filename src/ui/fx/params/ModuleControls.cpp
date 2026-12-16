@@ -15,7 +15,7 @@ std::span<const ControlSpec> controlsOf(ModuleType type) {
         case ModuleType::Limit: return kLimitControls;
         case ModuleType::Width: return kWidthControls;
         case ModuleType::Transient: return kTransientControls;
-        case ModuleType::Gate:
+        case ModuleType::Gate: return kGateControls;
         case ModuleType::Drive:
         case ModuleType::Multiband:
         case ModuleType::Resonance: return {};

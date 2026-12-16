@@ -23,7 +23,7 @@ struct AddChoice {
 };
 
 // The add menu's hint for a kind, as the mockup's has them: "tone", "evens out", "harsh “s”", "stereo, mono bass",
-// "attack, tail", "ceiling"; "" for a kind not known.
+// "attack, tail", "ceiling", and a Gate's "quiet between lines"; "" for a kind not known.
 juce::String effectHint(const juce::String& kind);
 
 // What the add menu of that chain offers: model::effectKindsFor the place, in its order, each refused with the sentence the
@@ -31,7 +31,7 @@ juce::String effectHint(const juce::String& kind);
 std::vector<AddChoice> addChoicesFor(const std::vector<model::EffectDoc>&, model::EffectPlace, bool stereo);
 
 // The effects window's left column (the mockup's #chain .chain): Smart Q Live's own, not Smart Q's ChainColumn. A card per
-// effect, in playing order: a grip, its name, how far it is turning the audio down (Dynamic, De-Ess and Limit), its power
+// effect, in playing order: a grip, its name, how far it is turning the audio down (Dynamic, De-Ess, Limit and Gate), its power
 // and remove buttons, and its miniature; the card on show outlined in mint. Under them "+ Add effect", which opens a menu
 // of the kinds the place takes, each greyed with the reason when it can't be added; at the foot "2 of 4 slots used.".
 //
@@ -48,7 +48,7 @@ public:
         juce::String kind;
         bool on = true;
         std::unique_ptr<smartq::ModuleMiniature> miniature;   // null: none
-        const smartq::ModuleHistory* history = nullptr;       // its readings: a Dynamic's, a De-Ess's and a Limit's
+        const smartq::ModuleHistory* history = nullptr;       // its readings: a Dynamic's, a De-Ess's, a Limit's and a Gate's
     };
 
     class Card;

@@ -1,7 +1,6 @@
 #include "ui/fx/ModuleHistory.h"
 
-// Copied from Smart Q (smarteq_vst src/ui/ModuleHistory.cpp) and changed: it reads ChainHost in place of SmartQProcessor, and
-// has no Gate (Smart Q Live has none), so a Gate's Listen isn't looked at.
+// Copied from Smart Q (smarteq_vst src/ui/ModuleHistory.cpp) and changed: it reads ChainHost in place of SmartQProcessor.
 
 #include <algorithm>
 #include <cmath>
@@ -69,7 +68,8 @@ float ModuleHistory::outputDbFor(float levelDb, float reductionDb, bool bypassed
             if (settings.listen != dsp::ListenTo::ThisTrack) return kFloorDb;
             return bypassed ? levelDb : static_cast<float>(dsp::DynamicModule::outputDbAfter(levelDb, reductionDb, settings.makeupDb, settings.mixPercent / 100.0));
         }
-        case ModuleType::Gate:  // Smart Q Live has no Gate
+        case ModuleType::Gate:
+            if (GateParams{values_}.read().listen != dsp::ListenTo::ThisTrack) return kFloorDb;
             break;
         case ModuleType::Limit:
             if (bypassed) return levelDb - static_cast<float>(LimitParams{values_}.read().inputGainDb);

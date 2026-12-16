@@ -360,6 +360,22 @@ struct DynamicAt {
 
 constexpr DynamicAt kDynamicAt;
 
+// The same for stage 3's Gate.
+struct GateAt {
+    int threshold = tableControlIndex(kGateControls, "threshold");
+    int range = tableControlIndex(kGateControls, "range");
+    int attack = tableControlIndex(kGateControls, "attack");
+    int hold = tableControlIndex(kGateControls, "hold");
+    int release = tableControlIndex(kGateControls, "release");
+    int hysteresis = tableControlIndex(kGateControls, "hysteresis");
+    int listen = tableControlIndex(kGateControls, "listen");
+    int bypass = tableControlIndex(kGateControls, "bypass");
+
+    constexpr std::array<int, 8> all() const { return {threshold, range, attack, hold, release, hysteresis, listen, bypass}; }
+};
+
+constexpr GateAt kGateAt;
+
 // The same for the others.
 struct DeEssAt {
     int frequency = tableControlIndex(kDeEssControls, "frequency");
@@ -437,6 +453,7 @@ constexpr bool placesFit(const std::array<ControlSpec, Controls>&, const std::ar
     return Controls == Places && eachControlOnce(at) && Controls <= kMaxModuleControls;
 }
 static_assert(placesFit(kDynamicControls, kDynamicAt.all()));
+static_assert(placesFit(kGateControls, kGateAt.all()));
 static_assert(placesFit(kDeEssControls, kDeEssAt.all()));
 static_assert(placesFit(kLimitControls, kLimitAt.all()));
 static_assert(placesFit(kWidthControls, kWidthAt.all()));
@@ -488,6 +505,22 @@ dsp::DynamicSettings DynamicParams::read() const noexcept {
     s.sidechainHighpassHz = v.number(at.highpass);
     s.lookaheadMs = v.number(at.lookahead);
     s.channel = static_cast<ChannelMode>(v.choice(at.channel, kChannelCount));
+    s.bypassed = v.on(at.bypass);
+    return s;
+}
+
+template <>
+dsp::GateSettings GateParams::read() const noexcept {
+    const GateAt& at = kGateAt;
+    const ValueReader v{values};
+    dsp::GateSettings s;
+    s.thresholdDb = v.number(at.threshold);
+    s.rangeDb = v.number(at.range);
+    s.attackMs = v.number(at.attack);
+    s.holdMs = v.number(at.hold);
+    s.releaseMs = v.number(at.release);
+    s.hysteresisDb = v.number(at.hysteresis);
+    s.listen = static_cast<ListenTo>(v.choice(at.listen, kListenCount));
     s.bypassed = v.on(at.bypass);
     return s;
 }
@@ -571,6 +604,10 @@ Settings readSlot(const juce::AudioProcessorValueTreeState& apvts, int slot, [[m
     return ModuleParams<Settings>{lookupControlValues(apvts, slot)}.read();
 }
 }  // namespace
+
+dsp::GateSettings readGate(const juce::AudioProcessorValueTreeState& apvts, int slot) {
+    return readSlot<dsp::GateSettings>(apvts, slot, ModuleType::Gate);
+}
 
 dsp::DeEssSettings readDeEss(const juce::AudioProcessorValueTreeState& apvts, int slot) {
     return readSlot<dsp::DeEssSettings>(apvts, slot, ModuleType::DeEss);

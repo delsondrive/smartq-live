@@ -95,6 +95,8 @@ public:
     double takeBandReductionDb(int slot, int band, dsp::MeterReader) noexcept;
     double takeClipReductionDb(int slot, dsp::MeterReader) noexcept;
     double takeLimiterReductionDb(int slot, dsp::MeterReader) noexcept;
+    // Whether a Gate's module is open, as its latest block ended; false for a slot that isn't a Gate, or nothing playing.
+    bool gateIsOpen(int slot) const noexcept;
 
     // Smart Q Live has no sidechain.
     bool sidechainRouted() const noexcept { return false; }

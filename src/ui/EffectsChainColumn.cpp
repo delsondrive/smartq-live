@@ -30,7 +30,7 @@ const juce::Colour kMenuFill{0xff1f1a26}, kMenuBorder{0x2effffff}, kMenuHot{0x1f
 juce::Font nameFont() { return theme::font(theme::sizeBody, true); }
 juce::Font readingFont() { return theme::font(theme::sizeSmall); }
 
-bool readsReduction(const juce::String& kind) { return kind == "dynamic" || kind == "deess" || kind == "limit"; }
+bool readsReduction(const juce::String& kind) { return kind == "dynamic" || kind == "deess" || kind == "limit" || kind == "gate"; }
 
 // "−3 dB": a whole number, or a tenth where a whole number would say nothing; "" under a tenth (Smart Q's card's).
 juce::String reductionText(double db) {
@@ -58,6 +58,7 @@ juce::String effectHint(const juce::String& kind) {
     if (kind == "width") return "stereo, mono bass";
     if (kind == "transient") return "attack, tail";
     if (kind == "limit") return "ceiling";
+    if (kind == "gate") return "quiet between lines";
     return {};
 }
 

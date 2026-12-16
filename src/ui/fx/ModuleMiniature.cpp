@@ -6,6 +6,7 @@
 #include "ui/fx/DeEssMiniature.h"
 #include "ui/fx/DynamicMiniature.h"
 #include "ui/fx/EqMiniature.h"
+#include "ui/fx/GateMiniature.h"
 #include "ui/fx/LimitMiniature.h"
 #include "ui/fx/TransientMiniature.h"
 #include "ui/fx/WidthMiniature.h"
@@ -27,7 +28,7 @@ std::unique_ptr<ModuleMiniature> makeMiniature(ChainHost& processor, int slot, M
         case ModuleType::Limit: return std::make_unique<LimitMiniature>(processor, slot, data);
         case ModuleType::Width: return std::make_unique<WidthMiniature>(processor, slot, data);
         case ModuleType::Transient: return std::make_unique<TransientMiniature>(processor, slot, data);
-        case ModuleType::Gate:
+        case ModuleType::Gate: return std::make_unique<GateMiniature>(processor, slot, data);
         case ModuleType::Drive:
         case ModuleType::Multiband:
         case ModuleType::Resonance: break;

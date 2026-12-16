@@ -33,6 +33,7 @@ inline juce::Colour effectColour(const juce::String& kind) {
     if (kind == "width") return juce::Colour(0xff8fb4ff);
     if (kind == "transient") return juce::Colour(0xffe9d568);
     if (kind == "limit") return danger;
+    if (kind == "gate") return juce::Colour(0xff7fe0e8);   // the live-mics mockup's --m-gat
     return mid;
 }
 inline const juce::Colour outputColour{0xff8491ff};

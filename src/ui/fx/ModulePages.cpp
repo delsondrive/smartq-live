@@ -6,6 +6,7 @@
 #include "ui/fx/DeEssPage.h"
 #include "ui/fx/DynamicPage.h"
 #include "ui/fx/EqPage.h"
+#include "ui/fx/GatePage.h"
 #include "ui/fx/LimitPage.h"
 #include "ui/fx/TransientPage.h"
 #include "ui/fx/WidthPage.h"
@@ -35,7 +36,7 @@ std::unique_ptr<smartq::ModulePage> makeModulePage(const juce::String& kind, Cha
         case ModuleType::Width: return std::make_unique<smartq::WidthPage>(host, slot);
         case ModuleType::Transient: return std::make_unique<smartq::TransientPage>(host, slot);
         case ModuleType::Limit: return std::make_unique<smartq::LimitPage>(host, slot);
-        case ModuleType::Gate:
+        case ModuleType::Gate: return std::make_unique<smartq::GatePage>(host, slot);
         case ModuleType::Drive:
         case ModuleType::Multiband:
         case ModuleType::Resonance: break;

@@ -4,6 +4,7 @@
 
 #include "app/Session.h"
 #include "dsp/EqModule.h"
+#include "dsp/GateModule.h"
 #include "dsp/LimitModule.h"
 #include "dsp/TransientModule.h"
 #include "engine/EffectChain.h"
@@ -26,7 +27,7 @@ bool sameKind(ModuleType type, EffectKind kind) {
         case ModuleType::Width: return kind == EffectKind::Width;
         case ModuleType::Transient: return kind == EffectKind::Transient;
         case ModuleType::Limit: return kind == EffectKind::Limit;
-        case ModuleType::Gate:
+        case ModuleType::Gate: return kind == EffectKind::Gate;
         case ModuleType::Drive:
         case ModuleType::Multiband:
         case ModuleType::Resonance: break;
@@ -238,6 +239,12 @@ double ChainHost::takeLimiterReductionDb(int slot, dsp::MeterReader reader) noex
     if (typeIndexOf(slot, ModuleType::Limit) < 0) return 0.0;
     auto* module = moduleOf(slot);
     return module != nullptr ? static_cast<dsp::LimitModule*>(module)->limiterMeter()->takeLargestReductionDb(reader) : 0.0;
+}
+
+bool ChainHost::gateIsOpen(int slot) const noexcept {
+    if (typeIndexOf(slot, ModuleType::Gate) < 0) return false;
+    auto* module = moduleOf(slot);
+    return module != nullptr && static_cast<const dsp::GateModule*>(module)->isOpen();
 }
 
 }  // namespace smartq

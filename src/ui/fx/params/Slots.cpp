@@ -31,6 +31,10 @@ constexpr std::array<SlotInfo, kSlotCount> kSlots{{
     {"transient2", ModuleType::Transient, "Transient 2", 1},
     {"transient3", ModuleType::Transient, "Transient 3", 2},
     {"transient4", ModuleType::Transient, "Transient 4", 3},
+    {"gate1", ModuleType::Gate, "Gate", 0},
+    {"gate2", ModuleType::Gate, "Gate 2", 1},
+    {"gate3", ModuleType::Gate, "Gate 3", 2},
+    {"gate4", ModuleType::Gate, "Gate 4", 3},
 }};
 
 }  // namespace

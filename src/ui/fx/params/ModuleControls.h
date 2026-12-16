@@ -9,7 +9,7 @@
 #include "ui/fx/params/ParameterRanges.h"
 #include "ui/fx/params/Slots.h"
 
-// Copied from Smart Q (smarteq_vst src/plugin/ModuleControls.h) with the tables of the six kinds Smart Q Live plays; the others' are
+// Copied from Smart Q (smarteq_vst src/plugin/ModuleControls.h) with the tables of the seven kinds Smart Q Live plays; the others' are
 // left out, and so are the AI's names of the choices. model/Effects.cpp holds Live's documents to the same ranges and defaults.
 
 namespace smartq {
@@ -72,6 +72,18 @@ inline constexpr std::array<ControlSpec, 15> kDynamicControls{{
     {"sc_highpass", "sc_highpass_hz", "Sidechain high-pass", ControlKind::Float, 20.0, 500.0, 20.0, kEqualRatios, false, "Hz", {}},
     {"lookahead", "lookahead_ms", "Lookahead", ControlKind::Float, 0.0, 10.0, 0.0, 0.0, false, "ms", {}},
     {"channel", "channel", "Channel", ControlKind::Choice, 0.0, 4.0, 0.0, 0.0, false, "", kChannelLabels},
+    {"bypass", "bypassed", "Bypass", ControlKind::Bool, 0.0, 1.0, 0.0, 0.0, false, "", {}},
+}};
+
+// Stage 3's Gate, for the live mics' chains. Its defaults are neutral too, but for what it says: a Gate shuts only below -80 dBFS.
+inline constexpr std::array<ControlSpec, 8> kGateControls{{
+    {"threshold", "threshold_db", "Threshold", ControlKind::Float, -80.0, 0.0, -80.0, 0.0, false, "dB", {}},
+    {"range", "range_db", "Range", ControlKind::Float, -80.0, 0.0, -80.0, 0.0, false, "dB", {}},
+    {"attack", "attack_ms", "Attack", ControlKind::Float, 0.1, 50.0, 1.0, kEqualRatios, false, "ms", {}},
+    {"hold", "hold_ms", "Hold", ControlKind::Float, 0.0, 500.0, 50.0, 100.0, false, "ms", {}},
+    {"release", "release_ms", "Release", ControlKind::Float, 5.0, 2000.0, 100.0, kEqualRatios, false, "ms", {}},
+    {"hysteresis", "hysteresis_db", "Hysteresis", ControlKind::Float, 0.0, 12.0, 3.0, 0.0, false, "dB", {}},
+    {"listen", "listen", "Listens to", ControlKind::Choice, 0.0, 1.0, 0.0, 0.0, false, "", kListenLabels},
     {"bypass", "bypassed", "Bypass", ControlKind::Bool, 0.0, 1.0, 0.0, 0.0, false, "", {}},
 }};
 
@@ -155,7 +167,7 @@ consteval bool boostSwitchesAreBools(std::span<const ControlSpec> controls) {
     }
     return true;
 }
-static_assert(boostSwitchesAreBools(kEqControls) && boostSwitchesAreBools(kDynamicControls) && boostSwitchesAreBools(kDeEssControls)
+static_assert(boostSwitchesAreBools(kEqControls) && boostSwitchesAreBools(kDynamicControls) && boostSwitchesAreBools(kGateControls) && boostSwitchesAreBools(kDeEssControls)
               && boostSwitchesAreBools(kLimitControls) && boostSwitchesAreBools(kWidthControls) && boostSwitchesAreBools(kTransientControls));
 
 // -1 if the type has none by that name. (indexOfControl, above, is the same at compile time.)

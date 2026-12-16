@@ -10,7 +10,7 @@
 
 namespace sqlive::ui::fx {
 
-// Smart Q's page of an effect of that kind ("eq", "dynamic", "deess", "width", "transient", "limit"), on its slot of the host's
+// Smart Q's page of an effect of that kind ("eq", "dynamic", "deess", "width", "transient", "limit", "gate"), on its slot of the host's
 // ChainParams (ChainParams::slotOf). Null for a kind not known, a slot not of that kind, or one the host's chain hasn't. The
 // owner steps it (ModulePage::update) and tells the host it is on show (ChainHost::setShownSlot). It keeps Smart Q's look, which
 // smartq::SmartQLookAndFeel gives it. The pages of a Dynamic, a De-Ess, a Transient and a Limit read their last six seconds from a

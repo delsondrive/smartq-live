@@ -45,6 +45,7 @@ std::optional<ModuleType> moduleTypeOf(const juce::String& kind) {
     if (kind == "width") return ModuleType::Width;
     if (kind == "transient") return ModuleType::Transient;
     if (kind == "limit") return ModuleType::Limit;
+    if (kind == "gate") return ModuleType::Gate;
     return std::nullopt;
 }
 

@@ -11,7 +11,7 @@
 
 namespace sqlive::ui::fx {
 
-// The Smart Q type of an effect kind ("eq", "dynamic", "deess", "width", "transient", "limit"); none for a kind not known.
+// The Smart Q type of an effect kind ("eq", "dynamic", "deess", "width", "transient", "limit", "gate"); none for a kind not known.
 std::optional<smartq::ModuleType> moduleTypeOf(const juce::String& kind);
 
 // One chain's effects as Smart Q's module pages read and change them: a hidden juce::AudioProcessor that only hosts a
