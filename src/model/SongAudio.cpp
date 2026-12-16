@@ -111,7 +111,7 @@ engine::PreparedSong buildPreparedSong(const SongDoc& song, const BandDoc& band,
     for (const auto& part : song.parts) {
         const auto found = audioByPartId.find(part.id);
         const int role = roleIndex(band, part.roleId);
-        if (found == audioByPartId.end() || found->second == nullptr || role < 0) continue;
+        if (found == audioByPartId.end() || found->second == nullptr || role < 0 || role >= static_cast<int>(band.roles.size())) continue;
         parts.push_back({found->second, role, dbToGain(part.gainDb), part.mute, part.id.toStdString()});
         parts.back().pan = clampPan(part.pan);
         if (const auto points = song.automation.find(part.id); points != song.automation.end())

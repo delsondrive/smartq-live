@@ -20,6 +20,12 @@ struct Role {
     juce::NamedValueSet extra;
     bool operator==(const Role&) const = default;
 };
+// A live mic as a mix row: the band's own list, after roles. Its input and chain are the rig's (InputDoc), its autotune the song's.
+struct MicRoleDoc {
+    juce::String id, name; juce::Colour colour;
+    juce::NamedValueSet extra;
+    bool operator==(const MicRoleDoc&) const = default;
+};
 // MIDI. Channels are 1 to 16 (0 = the device's own channel, or any); programs, banks, controllers, values and notes 0 to 127.
 struct Patch {
     int program = 0; int bankMsb = -1, bankLsb = -1; juce::String name;   // -1 = no bank
@@ -91,6 +97,7 @@ struct ControlBinding {
 struct BandDoc {
     juce::String id, name; double sampleRate = 48000.0; float clickDb = -6.0f, cuesDb = -9.0f, padDb = -10.0f;
     std::vector<Role> roles;
+    std::vector<MicRoleDoc> micRoles;                              // up to kMaxMics (Mics.h); rows of the mix after roles
     std::vector<MidiDeviceDoc> midiDevices;
     std::map<juce::String, ControlBinding> controls;               // keyed by action name
     std::vector<SectionTypeDoc> sectionTypes; CueLead cueLead = CueLead::OneBar;
@@ -126,6 +133,17 @@ struct PartDoc {
     juce::NamedValueSet extra;
     bool operator==(const PartDoc&) const = default;
 };
+// One mic's autotune in one song. key is 0 (C) to 11 (B); notes (pitch classes 0 to 11, sorted) are read only for the Custom scale;
+// speedMs 0 to 400, humanize and vibrato 0 to 100 (%), toleranceCents 0 to 50. Defaults are the spec's (Mics.h: defaultAutotune).
+enum class TuneScale { Major, Minor, Chromatic, Custom };
+enum class TuneVoice { Low, Mid, High };
+struct AutotuneDoc {
+    bool on = true; int key = 0; TuneScale scale = TuneScale::Chromatic; std::vector<int> notes;
+    double speedMs = 20.0, humanize = 0.0, toleranceCents = 0.0, vibrato = 100.0;
+    TuneVoice voice = TuneVoice::Mid; bool formant = true;
+    juce::NamedValueSet extra;
+    bool operator==(const AutotuneDoc&) const = default;
+};
 struct SongDoc {
     juce::String id, title, key; int countInBars = 0; double audioStartSeconds = 0.0, lengthSeconds = 0.0;
     std::vector<TempoPointDoc> tempo{TempoPointDoc{}}; ClickDoc click; std::vector<PartDoc> parts;
@@ -134,6 +152,7 @@ struct SongDoc {
     std::vector<ArrangementDoc> arrangements; JumpTiming jumpTiming = JumpTiming::EndOfSection;
     std::vector<CueMarkerDoc> cues;
     std::map<juce::String, std::vector<AutomationPoint>> automation;   // keyed by part id, or "click", or "cues"
+    std::map<juce::String, AutotuneDoc> autotune;                  // keyed by mic role id; absent = no autotune
     juce::NamedValueSet extra;
     bool operator==(const SongDoc&) const = default;
 };
@@ -172,8 +191,17 @@ struct ComputerBinding {
     juce::NamedValueSet extra;
     bool operator==(const ComputerBinding&) const = default;
 };
+// A live mic input of the rig: which mic role, which device input (1-based), its trim and level (dB), its chain (Gate, EQ,
+// Dynamic, De-Ess). Up to kMaxMics (Mics.h).
+struct InputDoc {
+    juce::String roleId; int channel = 1; float gainDb = 0.0f, levelDb = 0.0f;   // gain -24 to 24; level as faders
+    std::vector<EffectDoc> effects;
+    juce::NamedValueSet extra;
+    bool operator==(const InputDoc&) const = default;
+};
 struct RigDoc {
     juce::String id, name; double sampleRate = 48000.0; int bufferSize = 512; std::vector<OutputDoc> outputs;
+    std::vector<InputDoc> inputs;
     std::map<juce::String, ComputerBinding> computers;        // keyed by computer id
     std::map<juce::String, int> midiChannels;                 // MIDI device id -> 1..16
     juce::NamedValueSet extra;

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <set>
 
+#include "model/Mics.h"
 #include "model/Units.h"
 
 namespace sqlive::model {
@@ -55,6 +56,8 @@ juce::String whyNot(RoleKind kind, OutputLabel label) {
 int roleIndex(const BandDoc& band, const juce::String& roleId) noexcept {
     for (size_t i = 0; i < band.roles.size(); ++i)
         if (band.roles[i].id == roleId) return static_cast<int>(i);
+    for (size_t i = 0; i < band.micRoles.size(); ++i)
+        if (band.micRoles[i].id == roleId) return static_cast<int>(band.roles.size() + i);
     return -1;
 }
 
@@ -74,6 +77,15 @@ std::vector<RoutingProblem> checkRig(const BandDoc& band, const RigDoc& rig, int
         for (auto& [roleId, db] : o.mix) {
             const int ri = roleIndex(band, roleId);
             if (ri < 0) continue;
+            if (ri >= static_cast<int>(band.roles.size())) {   // a mic role
+                const auto& mic = band.micRoles[static_cast<size_t>(ri) - band.roles.size()];
+                if (!mayRouteMic(o.label))
+                    out.push_back({Kind::ForbiddenSend, o.id, roleId,
+                                   mic.name + " can't go to " + o.name + ": " + whyNot(RoleKind::Part, o.label), false});
+                else if (onDevice(o, deviceChannels) && dbToGain(db) > 0.0f)
+                    anyHeard = true;
+                continue;
+            }
             const auto& role = band.roles[static_cast<size_t>(ri)];
             if (!mayRoute(role.kind, o.label)) {
                 out.push_back({Kind::ForbiddenSend, o.id, roleId,
@@ -114,8 +126,10 @@ std::vector<RoutingProblem> checkRig(const BandDoc& band, const RigDoc& rig, int
 
 std::shared_ptr<const engine::MixSetup> buildMixSetup(const BandDoc& band, const RigDoc& rig, int deviceChannels) {
     auto mix = std::make_shared<engine::MixSetup>();
-    mix->roleCount = static_cast<int>(std::min<size_t>(band.roles.size(), engine::kMaxRoles));
-    for (int i = 0; i < mix->roleCount; ++i) {
+    // The band's roles, then its mic roles (rows after them), as many as the mix has room for.
+    const int partRoles = static_cast<int>(std::min<size_t>(band.roles.size(), engine::kMaxRoles));
+    mix->roleCount = static_cast<int>(std::min<size_t>(band.roles.size() + band.micRoles.size(), engine::kMaxRoles));
+    for (int i = 0; i < partRoles; ++i) {
         const auto kind = band.roles[static_cast<size_t>(i)].kind;
         if (kind == RoleKind::Click && mix->clickRole < 0) mix->clickRole = i;
         if (kind == RoleKind::Cues && mix->cuesRole < 0) mix->cuesRole = i;
@@ -150,8 +164,12 @@ std::shared_ptr<const engine::MixSetup> buildMixSetup(const BandDoc& band, const
         for (auto& [roleId, db] : o.mix) {
             const int ri = roleIndex(band, roleId);
             if (ri < 0 || ri >= mix->roleCount) continue;
-            const auto kind = band.roles[static_cast<size_t>(ri)].kind;
-            if (!mayRoute(kind, o.label) || (nearPa && !mayRoute(kind, OutputLabel::Foh))) continue;
+            if (ri >= static_cast<int>(band.roles.size())) {
+                if (!mayRouteMic(o.label)) continue;
+            } else {
+                const auto kind = band.roles[static_cast<size_t>(ri)].kind;
+                if (!mayRoute(kind, o.label) || (nearPa && !mayRoute(kind, OutputLabel::Foh))) continue;
+            }
             mix->gain[static_cast<size_t>(ri) * n + b] = dbToGain(db);
         }
         // A role's own pan here, used in every song instead of the song's pan of its parts; a role absent follows the song.

@@ -13,7 +13,8 @@ namespace sqlive::model {
 // Click and cues may only go to in-ear (monitor) outputs; nothing goes to a timecode or unused output.
 bool mayRoute(RoleKind, OutputLabel) noexcept;
 juce::String whyNot(RoleKind, OutputLabel);                              // the sentence to show when mayRoute is false
-int roleIndex(const BandDoc&, const juce::String& roleId) noexcept;     // its place in band.roles, -1 if absent
+// Its row in the mix: its place in band.roles, or for a mic role band.roles.size() + its place in band.micRoles; -1 if absent.
+int roleIndex(const BandDoc&, const juce::String& roleId) noexcept;
 int firstSharedChannel(const OutputDoc&, const OutputDoc&) noexcept;    // the lowest device channel (1-based) both use; 0 = none
 
 struct RoutingProblem {

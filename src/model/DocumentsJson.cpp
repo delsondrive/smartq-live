@@ -7,6 +7,7 @@
 #include "model/DocumentsJsonDetail.h"
 #include "model/Effects.h"
 #include "model/FileNames.h"
+#include "model/Mics.h"
 #include "model/Units.h"
 
 namespace sqlive::model {
@@ -29,6 +30,9 @@ const EnumName kTransitions[] = {
 const EnumName kPlayModes[] = {{(int) PlayMode::SongBySong, "songBySong"}, {(int) PlayMode::Continuous, "continuous"}};
 const EnumName kLabels[] = {{(int) OutputLabel::Monitor, "monitor"}, {(int) OutputLabel::Foh, "foh"},
                             {(int) OutputLabel::Timecode, "timecode"}, {(int) OutputLabel::Unused, "unused"}};
+const EnumName kTuneScales[] = {{(int) TuneScale::Major, "major"}, {(int) TuneScale::Minor, "minor"},
+                                 {(int) TuneScale::Chromatic, "chromatic"}, {(int) TuneScale::Custom, "custom"}};
+const EnumName kTuneVoices[] = {{(int) TuneVoice::Low, "low"}, {(int) TuneVoice::Mid, "mid"}, {(int) TuneVoice::High, "high"}};
 
 juce::var write(const Role& r) {
     auto o = startObject();
@@ -36,6 +40,29 @@ juce::var write(const Role& r) {
     put(o, "colour", r.colour.toDisplayString(false).toLowerCase());
     return finish(o, r.extra);
 }
+juce::var write(const EffectDoc&);
+juce::var write(const MicRoleDoc& m) {
+    auto o = startObject();
+    put(o, "id", m.id); put(o, "name", m.name); put(o, "colour", m.colour.toDisplayString(false).toLowerCase());
+    return finish(o, m.extra);
+}
+juce::var write(const InputDoc& d) {
+    auto o = startObject();
+    put(o, "roleId", d.roleId); put(o, "channel", d.channel); put(o, "gainDb", (double) d.gainDb); put(o, "levelDb", (double) d.levelDb);
+    put(o, "effects", arrayOf(d.effects, [](const EffectDoc& e) { return write(e); }));
+    return finish(o, d.extra);
+}
+juce::var write(const AutotuneDoc& a) {
+    auto o = startObject();
+    put(o, "on", a.on); put(o, "key", noteName(a.key)); put(o, "scale", nameOf(kTuneScales, a.scale));
+    juce::Array<juce::var> notes;
+    for (const int n : a.notes) notes.add(noteName(n));
+    put(o, "notes", notes);
+    put(o, "speedMs", a.speedMs); put(o, "humanize", a.humanize); put(o, "toleranceCents", a.toleranceCents);
+    put(o, "vibrato", a.vibrato); put(o, "voice", nameOf(kTuneVoices, a.voice)); put(o, "formant", a.formant);
+    return finish(o, a.extra);
+}
+
 juce::var write(const TempoPointDoc& t) {
     auto o = startObject();
     put(o, "bar", t.bar); put(o, "beat", t.beat); put(o, "bpm", t.bpm);
@@ -102,6 +129,42 @@ void read(Reader& r, Role& out, std::set<juce::String>& seen) {
     out.id = r.id(seen); out.name = r.text("name");
     out.kind = r.choice("kind", RoleKind::Part, kRoleKinds);
     out.colour = r.colour("colour", juce::Colour());
+    out.extra = r.rest();
+}
+void read(Reader&, EffectDoc&);
+void read(Reader& r, MicRoleDoc& out, std::set<juce::String>& seen) {
+    out.id = r.id(seen); out.name = r.text("name");
+    out.colour = r.colour("colour", juce::Colour());
+    out.extra = r.rest();
+}
+// At most kMaxMics inputs; a channel is 1 to 1024, a gain -24 to 24 dB, the level as any fader.
+void read(Reader& r, InputDoc& out) {
+    out.roleId = r.text("roleId"); out.channel = r.whole("channel", 1, 1, 1024);
+    out.gainDb = (float) r.number("gainDb", 0.0, -24.0, 24.0); out.levelDb = r.db("levelDb", 0.0f);
+    r.list("effects", out.effects, [](Reader& c, EffectDoc& e) { read(c, e); });
+    out.extra = r.rest();
+}
+void read(Reader& r, AutotuneDoc& out) {
+    out.on = r.flag("on", true);
+    const auto key = r.text("key", "C");
+    out.key = noteIndex(key);
+    if (out.key < 0) { r.note(r.where("key") + " is \"" + key + "\", which is not a note, so C is used."); out.key = 0; }
+    out.scale = r.choice("scale", TuneScale::Chromatic, kTuneScales);
+    const auto given = r.value("notes");
+    if (given.isArray()) {
+        std::set<int> sorted;
+        for (int i = 0; i < given.size(); ++i) {
+            const int n = given[i].isString() ? noteIndex(given[i].toString()) : -1;
+            if (n >= 0) sorted.insert(n);
+            else r.note(r.where("notes") + "[" + juce::String(i) + "] is not a note, so it is dropped.");
+        }
+        out.notes.assign(sorted.begin(), sorted.end());
+    } else if (! given.isVoid()) {
+        r.note(r.where("notes") + " is not a list, so no note is used.");
+    }
+    out.speedMs = r.number("speedMs", 20.0, 0.0, 400.0); out.humanize = r.number("humanize", 0.0, 0.0, 100.0);
+    out.toleranceCents = r.number("toleranceCents", 0.0, 0.0, 50.0); out.vibrato = r.number("vibrato", 100.0, 0.0, 100.0);
+    out.voice = r.choice("voice", TuneVoice::Mid, kTuneVoices); out.formant = r.flag("formant", true);
     out.extra = r.rest();
 }
 void read(Reader& r, TempoPointDoc& out) {
@@ -220,6 +283,7 @@ juce::var toVar(const BandDoc& b) {
     put(levels, "clickDb", (double) b.clickDb); put(levels, "cuesDb", (double) b.cuesDb); put(levels, "padDb", (double) b.padDb);
     put(o, "levels", juce::var(levels.get()));
     put(o, "roles", arrayOf(b.roles, [](const Role& r) { return write(r); }));
+    if (! b.micRoles.empty()) put(o, "micRoles", arrayOf(b.micRoles, [](const MicRoleDoc& m) { return write(m); }));
     writeMidi(o, b);
     writeSections(o, b);
     return finish(o, b.extra);
@@ -235,6 +299,11 @@ bool fromVar(const juce::var& v, BandDoc& out, ParseNotes& notes) {
         out.clickDb = l.db("clickDb", out.clickDb); out.cuesDb = l.db("cuesDb", out.cuesDb); out.padDb = l.db("padDb", out.padDb);
     });
     readIdList(r, "roles", out.roles);
+    readIdList(r, "micRoles", out.micRoles);
+    if (out.micRoles.size() > (size_t) kMaxMics) {
+        r.note(r.where("micRoles") + " has more than " + juce::String(kMaxMics) + " mics, so the first " + juce::String(kMaxMics) + " are used.");
+        out.micRoles.resize((size_t) kMaxMics);
+    }
     readMidi(r, out);
     readSections(r, out);
     out.extra = r.rest();
@@ -248,6 +317,11 @@ juce::var toVar(const SongDoc& s) {
     put(o, "tempo", arrayOf(s.tempo, [](const TempoPointDoc& t) { return write(t); }));
     put(o, "click", write(s.click));
     put(o, "parts", arrayOf(s.parts, [](const PartDoc& p) { return write(p); }));
+    if (! s.autotune.empty()) {
+        auto tunes = startObject();
+        for (auto& [mic, doc] : s.autotune) tunes->setProperty(juce::Identifier(mic), write(doc));
+        put(o, "autotune", juce::var(tunes.get()));
+    }
     writeMidi(o, s);
     writeSections(o, s);
     return finish(o, s.extra);
@@ -267,6 +341,13 @@ bool fromVar(const juce::var& v, SongDoc& out, ParseNotes& notes) {
     }
     r.object("click", [&](Reader& c) { read(c, out.click); });
     readIdList(r, "parts", out.parts);
+    r.members("autotune", [&](const juce::String& mic, const juce::var& value, const juce::String& at) {
+        if (value.getDynamicObject() == nullptr) { r.note(at + " is not an object, so it is left out."); return; }
+        Reader c(value, at, notes);
+        AutotuneDoc a;
+        read(c, a);
+        out.autotune[mic] = std::move(a);
+    });
     readMidi(r, out);
     readSections(r, out);
     out.extra = r.rest();
@@ -294,6 +375,7 @@ juce::var toVar(const RigDoc& g) {
     auto o = startObject(true);
     put(o, "id", g.id); put(o, "name", g.name); put(o, "sampleRate", g.sampleRate); put(o, "bufferSize", g.bufferSize);
     put(o, "outputs", arrayOf(g.outputs, [](const OutputDoc& d) { return write(d); }));
+    if (! g.inputs.empty()) put(o, "inputs", arrayOf(g.inputs, [](const InputDoc& d) { return write(d); }));
     auto computers = startObject();
     for (auto& [name, binding] : g.computers) computers->setProperty(juce::Identifier(name), write(binding));
     put(o, "computers", juce::var(computers.get()));
@@ -310,6 +392,11 @@ bool fromVar(const juce::var& v, RigDoc& out, ParseNotes& notes) {
     const double buffers[] = {64, 128, 256, 512, 1024, 2048};
     out.bufferSize = (int) r.oneOf("bufferSize", 512.0, buffers);
     readIdList(r, "outputs", out.outputs);
+    r.list("inputs", out.inputs, [](Reader& c, InputDoc& d) { read(c, d); });
+    if (out.inputs.size() > (size_t) kMaxMics) {
+        r.note(r.where("inputs") + " has more than " + juce::String(kMaxMics) + " mics, so the first " + juce::String(kMaxMics) + " are used.");
+        out.inputs.resize((size_t) kMaxMics);
+    }
     r.members("computers", [&](const juce::String& name, const juce::var& value, const juce::String& at) {
         if (value.getDynamicObject() == nullptr) { r.note(at + " is not an object, so it is left out."); return; }
         Reader c(value, at, notes);
