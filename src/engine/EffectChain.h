@@ -12,6 +12,7 @@
 #include "dsp/Chain.h"
 #include "dsp/DeEssModule.h"
 #include "dsp/DynamicModule.h"
+#include "dsp/GateModule.h"
 #include "dsp/LimitModule.h"
 #include "dsp/TransientModule.h"
 #include "dsp/Types.h"
@@ -28,7 +29,7 @@
 namespace sqlive::engine {
 
 // In the order of ModuleSettings' alternatives: a ModuleSettings' index() is its kind.
-enum class EffectKind : std::uint8_t { Eq, Dynamic, DeEss, Width, Transient, Limit };
+enum class EffectKind : std::uint8_t { Eq, Dynamic, DeEss, Width, Transient, Limit, Gate };
 
 // An EQ's: its 24 bands (a band not `enabled` is not in use), its output gain and its bypass.
 struct EqSettings {
@@ -52,7 +53,7 @@ static_assert(sizeof(smartq::dsp::BandSettings) == 88);
 
 // One effect's settings, as plain values: copying one never allocates.
 using ModuleSettings = std::variant<EqSettings, smartq::dsp::DynamicSettings, smartq::dsp::DeEssSettings, smartq::dsp::WidthSettings,
-                                    smartq::dsp::TransientSettings, smartq::dsp::LimitSettings>;
+                                    smartq::dsp::TransientSettings, smartq::dsp::LimitSettings, smartq::dsp::GateSettings>;
 
 constexpr EffectKind kindOf(const ModuleSettings& settings) noexcept { return static_cast<EffectKind>(settings.index()); }
 

@@ -20,6 +20,7 @@ std::unique_ptr<dsp::Module> moduleFor(EffectKind kind) {
         case EffectKind::Width: return std::make_unique<dsp::WidthModule>();
         case EffectKind::Transient: return std::make_unique<dsp::TransientModule>();
         case EffectKind::Limit: return std::make_unique<dsp::LimitModule>();
+        case EffectKind::Gate: return std::make_unique<dsp::GateModule>();
     }
     return std::make_unique<dsp::EqModule>();
 }
@@ -42,8 +43,10 @@ void give(dsp::Module& module, const ModuleSettings& settings) noexcept {
                 static_cast<dsp::WidthModule&>(module).setSettings(s);
             } else if constexpr (std::is_same_v<S, dsp::TransientSettings>) {
                 static_cast<dsp::TransientModule&>(module).setSettings(s);
-            } else {
+            } else if constexpr (std::is_same_v<S, dsp::LimitSettings>) {
                 static_cast<dsp::LimitModule&>(module).setSettings(s);
+            } else {
+                static_cast<dsp::GateModule&>(module).setSettings(s);
             }
         },
         settings);

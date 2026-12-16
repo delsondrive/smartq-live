@@ -17,13 +17,14 @@ inline constexpr int kMaxEffects = 4;
 // Raised whenever the copied DSP changes how an effect sounds, so audio prepared with the old code is prepared again.
 inline constexpr int kEffectsCodeVersion = 1;
 
-enum class EffectPlace { Part, Output };
+// A Mic is the chain of a rig's live mic input: mono, with a Gate that no part or output offers.
+enum class EffectPlace { Part, Output, Mic };
 
 // The kinds a chain can be given, in the order of the add menu. Width only for stereo (a stereo part, a stereo output).
-//   Part: eq, dynamic, deess, width, transient.   Output: eq, dynamic, limit, width.
+//   Part: eq, dynamic, deess, width, transient.   Output: eq, dynamic, limit, width.   Mic: gate, eq, dynamic, deess.
 juce::StringArray effectKindsFor(EffectPlace, bool stereo);
 
-// "EQ", "Dynamic", "De-Ess", "Width", "Transient", "Limit"; a kind not known gives the kind itself.
+// "EQ", "Dynamic", "De-Ess", "Width", "Transient", "Limit", "Gate"; a kind not known gives the kind itself.
 juce::String effectName(const juce::String& kind);
 
 // Why an effect of that kind can't be added to that chain, in the words the "effects.add" command refuses with (it asks this);
@@ -67,7 +68,7 @@ juce::String effectsKey(const std::vector<EffectDoc>&);
 // The engine's output effects for the rig: each output's chain (chainOf, as the output is stereo or mono), made at this rate
 // and block size, on the bus buildMixSetup lays the output on in this mix (made from the same rig). An output with no bus
 // (a timecode or unused one, one off the device, one past the mix's buses) is left out, and so is one whose effects give an
-// empty chain. Null when no bus has a chain, so the engine has nothing to run. Control thread: it allocates.
+// empty chain. A Limit on an output that sends any of the rig's mic inputs plays at most 1 ms of lookahead. Null when no bus has a chain, so the engine has nothing to run. Control thread: it allocates.
 std::shared_ptr<engine::OutputEffects> buildOutputEffects(const RigDoc&, const engine::MixSetup&, double sampleRate,
                                                           int maxBlockFrames);
 

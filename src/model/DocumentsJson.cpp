@@ -413,6 +413,15 @@ bool fromVar(const juce::var& v, RigDoc& out, ParseNotes& notes) {
 
 namespace sqlive::model {
 
+juce::var toVar(const AutotuneDoc& a) { return write(a); }
+bool fromVar(const juce::var& v, AutotuneDoc& out, ParseNotes& notes) {
+    Reader r(v, {}, notes);
+    if (! r.valid()) return false;
+    out = AutotuneDoc{};
+    read(r, out);
+    return true;
+}
+
 juce::var toVar(const EffectDoc& e) { return write(e); }
 bool fromVar(const juce::var& v, EffectDoc& out, ParseNotes& notes) {
     Reader r(v, {}, notes);

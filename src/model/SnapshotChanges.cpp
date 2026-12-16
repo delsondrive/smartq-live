@@ -41,8 +41,16 @@ juce::String levelChange(float from, float to) {
 }
 
 juce::String roleName(const BandDoc& band, const juce::String& id) {
-    const auto* role = byId(band.roles, id);
-    return role != nullptr ? role->name : (id.isEmpty() ? juce::String("no role") : juce::String("a removed role"));
+    if (const auto* role = byId(band.roles, id)) return role->name;
+    if (const auto* mic = byId(band.micRoles, id)) return mic->name;
+    return id.isEmpty() ? juce::String("no role") : juce::String("a removed role");
+}
+
+// A mic's name in the band as it is now, else as it was.
+juce::String micName(const BandDoc& first, const BandDoc& second, const juce::String& id) {
+    if (const auto* mic = byId(first.micRoles, id)) return mic->name;
+    if (const auto* mic = byId(second.micRoles, id)) return mic->name;
+    return "a removed mic";
 }
 
 struct Lines {
@@ -91,6 +99,35 @@ void describeEffects(Lines& out, const juce::String& where, const juce::String& 
         auto sameButOn = was; sameButOn.on = now[i].on;
         if (! (sameButOn == now[i])) out.add(where, who + ": " + effectName(now[i].kind) + " changed");
     }
+}
+
+// A song's autotune of each mic: "Lead vox: Autotune added", "... removed", "... switched on", "... switched off", and, of what
+// else changed, the one control when exactly one did ("speed changed", "key changed": key, scale, speed, humanize, tolerance,
+// vibrato, voice, formant) or "Autotune changed". The notes of a custom scale are the scale's.
+void describeAutotune(Lines& out, const juce::String& where, const SongDoc& then, const SongDoc& now, const BandDoc& thenBand,
+                      const BandDoc& nowBand) {
+    for (const auto& [mic, tune] : now.autotune) {
+        const auto who = micName(nowBand, thenBand, mic) + ": Autotune";
+        const auto was = then.autotune.find(mic);
+        if (was == then.autotune.end()) { out.add(where, who + " added"); continue; }
+        const auto& before = was->second;
+        if (before == tune) continue;
+        if (before.on != tune.on) out.add(where, who + (tune.on ? " switched on" : " switched off"));
+        juce::StringArray controls;
+        if (before.key != tune.key) controls.add("key");
+        if (before.scale != tune.scale || before.notes != tune.notes) controls.add("scale");
+        if (before.speedMs != tune.speedMs) controls.add("speed");
+        if (before.humanize != tune.humanize) controls.add("humanize");
+        if (before.toleranceCents != tune.toleranceCents) controls.add("tolerance");
+        if (before.vibrato != tune.vibrato) controls.add("vibrato");
+        if (before.voice != tune.voice) controls.add("voice");
+        if (before.formant != tune.formant) controls.add("formant");
+        auto same = before; same.on = tune.on;
+        if (controls.size() == 1) out.add(where, who + " " + controls[0] + " changed");
+        else if (controls.size() > 1 || ! (same == tune)) out.add(where, who + " changed");
+    }
+    for (const auto& [mic, tune] : then.autotune)
+        if (now.autotune.find(mic) == now.autotune.end()) out.add(where, micName(nowBand, thenBand, mic) + ": Autotune removed");
 }
 
 void describeParts(Lines& out, const juce::String& where, const SongDoc& then, const SongDoc& now, const BandDoc& thenBand,
@@ -190,6 +227,7 @@ void describeSong(Lines& out, const SongDoc& then, const SongDoc& now, const Ban
     if (then.sections != now.sections) out.add(where, "sections changed");
     if (then.arrangements != now.arrangements || then.jumpTiming != now.jumpTiming) out.add(where, "arrangements changed");
     if (then.automation != now.automation) out.add(where, "automation changed");
+    describeAutotune(out, where, then, now, thenBand, nowBand);
     if (!(then.click == now.click)) out.add(where, "click settings changed");
 }
 
@@ -271,6 +309,15 @@ void describeRig(Lines& out, const BandDoc& thenBand, const BandDoc& nowBand, co
     for (const auto& output : then.outputs)
         if (byId(now.outputs, output.id) == nullptr) outputsChanged = true;
     if (outputsChanged) out.add(where, "outputs changed");
+
+    bool inputsChanged = then.inputs.size() != now.inputs.size();
+    for (const auto& input : now.inputs) {
+        const auto was = std::find_if(then.inputs.begin(), then.inputs.end(), [&](const InputDoc& i) { return i.roleId == input.roleId; });
+        if (was == then.inputs.end()) { inputsChanged = true; continue; }
+        if (was->channel != input.channel || was->gainDb != input.gainDb || was->levelDb != input.levelDb) inputsChanged = true;
+        describeEffects(out, where, micName(nowBand, thenBand, input.roleId), was->effects, input.effects);
+    }
+    if (inputsChanged) out.add(where, "mic inputs changed");
 }
 
 void describeBand(Lines& out, const BandDoc& then, const BandDoc& now) {
@@ -278,6 +325,7 @@ void describeBand(Lines& out, const BandDoc& then, const BandDoc& now) {
     if (const auto c = levelChange(then.cuesDb, now.cuesDb); c.isNotEmpty()) out.add("Band", "cue level " + c);
     if (const auto c = levelChange(then.padDb, now.padDb); c.isNotEmpty()) out.add("Band", "pad level " + c);
     if (then.roles != now.roles) out.add("Band", "roles changed");
+    if (then.micRoles != now.micRoles) out.add("Band", "mic roles changed");
     if (then.midiDevices != now.midiDevices) out.add("Band", "MIDI devices changed");
     if (then.sectionTypes != now.sectionTypes || then.cueLead != now.cueLead) out.add("Band", "section types changed");
     if (then.controls != now.controls) out.add("Band", "controls changed");

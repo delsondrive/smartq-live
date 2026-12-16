@@ -8,6 +8,7 @@
 #include "engine/PreparedSong.h"
 #include "model/CommandParams.h"
 #include "model/Defaults.h"
+#include "model/Mics.h"
 #include "model/DocumentsJson.h"
 #include "model/FileNames.h"
 #include "model/Routing.h"
@@ -31,6 +32,9 @@ PartDoc& partOf(SongDoc& song, const Params& p) {
 SetlistEntry& entryOf(SetlistDoc& list, const Params& p) {
     auto id = p.id("entryId");
     return found(findIn(list.entries, [&](const SetlistEntry& e) { return e.id == id; }), "entry");
+}
+bool isMicRole(const BandModel& m, const String& id) {
+    return findIn(m.band().micRoles, [&](const MicRoleDoc& r) { return r.id == id; }) != nullptr;
 }
 Role& roleOf(BandModel& m, const String& id) {
     return found(findIn(m.editBand().roles, [&](const Role& r) { return r.id == id; }), "role");
@@ -401,7 +405,16 @@ void registerCoreCommands(CommandLayer& layer) {
     });
     add("mix.setLevel", [](BandModel& m, const Params& p) {
         auto& out = outputOf(rigOf(m, p), p);
-        const Role role = roleOf(m, p.id("roleId"));
+        const auto roleId = p.id("roleId");
+        if (isMicRole(m, roleId)) {   // a live mic: in-ear and PA outputs only
+            if (! p.present("db")) refuse("A level needs db, or void to stop sending.");
+            if (! p.given("db")) { out.mix.erase(roleId); return CommandResult::success(); }
+            const float db = p.db("db");
+            if (! mayRouteMic(out.label)) refuse(whyNot(RoleKind::Part, out.label));
+            out.mix[roleId] = db;
+            return CommandResult::success();
+        }
+        const Role role = roleOf(m, roleId);
         if (! p.present("db")) refuse("A level needs db, or void to stop sending.");
         if (! p.given("db")) { out.mix.erase(role.id); return CommandResult::success(); }
         const float db = p.db("db");
@@ -413,10 +426,10 @@ void registerCoreCommands(CommandLayer& layer) {
     // again (it follows the song). Whether the role is sent there doesn't matter: the pan waits for the send.
     add("mix.setPan", [](BandModel& m, const Params& p) {
         auto& out = outputOf(rigOf(m, p), p);
-        const Role role = roleOf(m, p.id("roleId"));
+        const auto roleId = isMicRole(m, p.id("roleId")) ? p.id("roleId") : roleOf(m, p.id("roleId")).id;
         if (! p.present("pan")) refuse("A pan needs pan, or void to follow the song.");
-        if (! p.given("pan")) { out.pan.erase(role.id); return CommandResult::success(); }
-        out.pan[role.id] = p.whole("pan", kMinPan, kMaxPan);
+        if (! p.given("pan")) { out.pan.erase(roleId); return CommandResult::success(); }
+        out.pan[roleId] = p.whole("pan", kMinPan, kMaxPan);
         return CommandResult::success();
     });
 }

@@ -26,6 +26,7 @@ EffectDoc make(const char* kind, std::initializer_list<Setting> settings) {
 }  // namespace
 
 juce::StringArray effectKindsFor(EffectPlace place, bool stereo) {
+    if (place == EffectPlace::Mic) return juce::StringArray{"gate", "eq", "dynamic", "deess"};
     juce::StringArray kinds = place == EffectPlace::Part ? juce::StringArray{"eq", "dynamic", "deess", "width", "transient"}
                                                           : juce::StringArray{"eq", "dynamic", "limit", "width"};
     if (! stereo) kinds.removeString("width");
@@ -39,6 +40,7 @@ juce::String effectName(const juce::String& kind) {
     if (kind == "width") return "Width";
     if (kind == "transient") return "Transient";
     if (kind == "limit") return "Limit";
+    if (kind == "gate") return "Gate";
     return kind;
 }
 
@@ -73,6 +75,9 @@ EffectDoc defaultEffect(const juce::String& kind) {
         return make("limit", {{"input_gain", 0.0}, {"ceiling", 0.0}, {"release", 100.0}, {"auto_release", true}, {"lookahead", 1.5},
                               {"true_peak", false}, {"soft_clip", 0.0}, {"stereo_link", 100.0}, {"punch", 0.0}, {"upward", 0.0},
                               {"mode", 0}});
+    if (kind == "gate")
+        return make("gate", {{"threshold", -80.0}, {"range", -80.0}, {"attack", 1.0}, {"hold", 50.0}, {"release", 100.0}, {"hysteresis", 3.0},
+                             {"listen", 0}});
     EffectDoc unknown; unknown.kind = kind;
     return unknown;
 }
@@ -244,6 +249,19 @@ dsp::LimitSettings limitOf(const juce::NamedValueSet& values) {
     return s;
 }
 
+dsp::GateSettings gateOf(const juce::NamedValueSet& values) {
+    dsp::GateSettings s;
+    const Reader r{values};
+    r.read("threshold", s.thresholdDb, -80.0, 0.0);
+    r.read("range", s.rangeDb, -80.0, 0.0);
+    r.read("attack", s.attackMs, 0.1, 50.0);
+    r.read("hold", s.holdMs, 0.0, 500.0);
+    r.read("release", s.releaseMs, 5.0, 2000.0);
+    r.read("hysteresis", s.hysteresisDb, 0.0, 12.0);
+    r.choose("listen", s.listen, 2);
+    return s;
+}
+
 // Each in its kind's order, as defaultEffect has them: a value already there keeps its place.
 void write(juce::NamedValueSet& v, const EqSettings& s) {
     set(v, "output_gain", s.outputGainDb);
@@ -280,8 +298,13 @@ void write(juce::NamedValueSet& v, const dsp::LimitSettings& s) {
     set(v, "upward", s.upwardDb);  setChoice(v, "mode", s.mode);
 }
 
+void write(juce::NamedValueSet& v, const dsp::GateSettings& s) {
+    set(v, "threshold", s.thresholdDb);  set(v, "range", s.rangeDb);  set(v, "attack", s.attackMs);  set(v, "hold", s.holdMs);
+    set(v, "release", s.releaseMs);  set(v, "hysteresis", s.hysteresisDb);  setChoice(v, "listen", s.listen);
+}
+
 // By engine::EffectKind.
-constexpr std::array<const char*, 6> kKindNames{"eq", "dynamic", "deess", "width", "transient", "limit"};
+constexpr std::array<const char*, 7> kKindNames{"eq", "dynamic", "deess", "width", "transient", "limit", "gate"};
 
 }  // namespace
 
@@ -293,6 +316,7 @@ engine::ModuleSettings settingsOf(const EffectDoc& effect, EffectPlace) {
                               : effect.kind == "width"     ? ModuleSettings(widthOf(v))
                               : effect.kind == "transient" ? ModuleSettings(transientOf(v))
                               : effect.kind == "limit"     ? ModuleSettings(limitOf(v))
+                              : effect.kind == "gate"      ? ModuleSettings(gateOf(v))
                                                            : ModuleSettings(EqSettings{});
     std::visit([&effect](auto& s) { s.bypassed = ! effect.on; }, settings);
     return settings;
@@ -364,7 +388,12 @@ std::shared_ptr<engine::OutputEffects> buildOutputEffects(const RigDoc& rig, con
         if (bus >= mix.buses.size()) break;
         if (o.label != OutputLabel::Monitor && o.label != OutputLabel::Foh) continue;
         if (mix.buses[bus].firstChannel != o.firstChannel - 1 || mix.buses[bus].stereo != o.stereo) continue;
-        if (const auto settings = chainOf(o.effects, EffectPlace::Output, o.stereo); ! settings.empty()) {
+        // A mic sent here must reach the ears in time, so this output's Limit looks ahead 1 ms at most (its knob's least).
+        const bool getsMic = std::any_of(rig.inputs.begin(), rig.inputs.end(), [&o](const InputDoc& in) { return o.mix.count(in.roleId) > 0; });
+        if (auto settings = chainOf(o.effects, EffectPlace::Output, o.stereo); ! settings.empty()) {
+            if (getsMic)
+                for (auto& s : settings)
+                    if (auto* limit = std::get_if<smartq::dsp::LimitSettings>(&s)) limit->lookaheadMs = std::min(limit->lookaheadMs, 1.0);
             byBus[bus] = engine::EffectChain::make(settings, sampleRate, maxBlockFrames, o.stereo);
             any = true;
         }

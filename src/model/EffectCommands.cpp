@@ -18,6 +18,11 @@ Chain chainOf(BandModel& m, const Params& p) {
         auto& out = found(findIn(rigOf(m, p).outputs, [&](const OutputDoc& o) { return o.id == id; }), "output");
         return {out.effects, EffectPlace::Output, out.stereo};
     }
+    if (p.present("micRoleId")) {
+        auto id = p.id("micRoleId");
+        auto& input = found(findIn(rigOf(m, p).inputs, [&](const InputDoc& i) { return i.roleId == id; }), "mic input");
+        return {input.effects, EffectPlace::Mic, false};
+    }
     auto& song = songOf(m, p);
     auto id = p.id("partId");
     auto& part = found(findIn(song.parts, [&](const PartDoc& d) { return d.id == id; }), "part");

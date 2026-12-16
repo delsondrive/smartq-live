@@ -233,3 +233,28 @@ TEST_CASE("the chain's process never allocates", "[fx]") {
     CHECK(reduction > 0.0f);                 // the Limit turned down, and says so
     CHECK(chain->reductionDb(0) == 0.0f);    // an EQ never does
 }
+
+TEST_CASE("a chain with a Gate plays, shuts below its threshold and allocates nothing", "[fx]") {
+    dsp::GateSettings gate; gate.thresholdDb = -30.0; gate.rangeDb = -60.0; gate.holdMs = 5.0; gate.releaseMs = 20.0;
+    const std::vector<ModuleSettings> settings{gate, bell(3.0)};
+    CHECK(kindOf(settings[0]) == EffectKind::Gate);
+    auto chain = EffectChain::make(settings, kRate, 512, false);
+    REQUIRE(chain->kinds().size() == 2);
+    CHECK(chain->kinds()[0] == EffectKind::Gate);
+    CHECK(chain->latencySamples() == 0);
+
+    auto loud = noise(512 * 40, 0.5), quiet = noise(512 * 40, 0.003, 9);
+    const auto louder = rms(loud.left, 0);
+    for (int b = 0; b < 40; ++b) chain->process(loud.left.data() + b * 512, nullptr, 512);
+    CHECK(rms(loud.left, 512 * 30) > 0.5 * louder);                        // open for a loud voice
+    {
+        sqlive::test::AllocGuard guard;
+        for (int b = 0; b < 40; ++b) {
+            if (b == 10) { auto other = gate; other.thresholdDb = -32.0; chain->setSettings(0, ModuleSettings(other)); }
+            chain->process(quiet.left.data() + b * 512, nullptr, 512);
+        }
+    }
+    CHECK(sqlive::test::allocationCount() == 0);
+    CHECK(sqlive::test::deallocationCount() == 0);
+    CHECK(rms(quiet.left, 512 * 30) < 0.0015);                             // a quiet bleed is shut away by the Gate
+}
