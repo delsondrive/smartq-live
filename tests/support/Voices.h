@@ -12,16 +12,16 @@ namespace sqlive::test {
 constexpr double kTwoPi = 6.283185307179586;
 
 // A note of harmonics 1 to 8 at 1/k amplitude (peak about 0.5). Vibrato swings +/- vibratoCents at vibratoHz; with
-// glideFromCents the note starts that far off `hz` and slides to it over the first 100 ms.
+// glideFromCents the note starts that far off `hz` and slides to it over the first glideSeconds (100 ms by default).
 inline std::vector<float> sungNote(double sampleRate, double hz, double seconds, double vibratoCents = 0.0,
-                                   double vibratoHz = 5.5, double glideFromCents = 0.0) {
+                                   double vibratoHz = 5.5, double glideFromCents = 0.0, double glideSeconds = 0.1) {
     const int frames = static_cast<int>(std::llround(seconds * sampleRate));
     std::vector<float> out(static_cast<std::size_t>(frames));
     double phase = 0.0;
     for (int i = 0; i < frames; ++i) {
         const double t = static_cast<double>(i) / sampleRate;
         double cents = vibratoCents * std::sin(kTwoPi * vibratoHz * t);
-        if (glideFromCents != 0.0 && t < 0.1) cents += glideFromCents * (1.0 - t / 0.1);
+        if (glideFromCents != 0.0 && t < glideSeconds) cents += glideFromCents * (1.0 - t / glideSeconds);
         const double f = hz * std::pow(2.0, cents / 1200.0);
         phase += kTwoPi * f / sampleRate;
         if (phase > kTwoPi) phase -= kTwoPi;

@@ -330,7 +330,15 @@ TEST_CASE("the mics give the same samples for any block split", "[mics]") {
         return play(*mics, Channels{voice}, mix, 3, block, &tunes, true);
     };
     const auto reference = run(512);
-    CHECK(centsBetween(pitchAt(reference[0], 20000), 250.0) < -10.0);   // the autotune moved it (down to B, 246.94 Hz)
+    // The autotune moved it (down to B, 246.94 Hz, 21 cents below): over a whole vibrato cycle (about 180 ms), the
+    // output's pitch against the input's at the same moments.
+    const auto delay = static_cast<std::size_t>(tune::delayFor(tune::Voice::Mid, kRate));
+    double moved = 0.0;
+    int windows = 0;
+    for (std::size_t at = 16000; at < 16000 + 8727; at += 240, ++windows)
+        moved += centsBetween(pitchAt(reference[0], at + delay, 1536), pitchAt(voice, at, 1536));
+    INFO("moved " << moved / windows << " cents");
+    CHECK(moved / windows < -15.0);
     for (const int block : {1, 64, 128}) {
         INFO("block " << block);
         CHECK(run(block) == reference);

@@ -17,6 +17,7 @@ constexpr double kHumanizeSeconds = 0.300;
 constexpr double kHumanizeMost = 4.0;
 constexpr double kNewNoteMargin = 0.3;       // semitones nearer another note before the voice is taken to be on it
 constexpr double kLandedBelow = 0.0005;      // semitones (0.05 cents): letting go, this close is as sung
+constexpr double kGlideRate = 2.0;           // semitones a second: the voice moving at least this fast one way is gliding
 
 double semitonesOf(double hz) noexcept { return 69.0 + 12.0 * std::log2(hz / 440.0); }
 
@@ -72,6 +73,11 @@ void Autotune::prepare(double sampleRate, int delaySamples, int maxBlockFrames) 
     slow_ = slowGoal_ = fast_ = 0.0;
     slowGlide_ = 1.0;
     lettingGo_ = true;
+    keepInside_ = false;
+    gliding_ = false;
+    followedVoice_ = false;
+    glideWay_ = 0;
+    recentAt_ = 0;
     lastCorrection_ = 0.0;
     ratio_ = 1.0;
 }
@@ -144,20 +150,20 @@ void Autotune::hop() noexcept {
     const double hopSeconds = kHop / rate_;
     const double sung = semitonesOf(estimate.hz);
     period_ = rate_ / estimate.hz;
-    if (!voiced_) {
+    const bool onset = !voiced_;
+    if (onset) {
         voiced_ = true;
         sinceSettle_ = 0.0;
         held_ = 0.0;
+        recent_.fill(sung);
     } else {
         sinceSettle_ += hopSeconds;
         held_ += hopSeconds;
     }
-    if (sinceSettle_ < kSettleSeconds) {
-        averageA_ = averageB_ = sung;
-    } else {
-        averageA_ += averageStep_ * (sung - averageA_);
-        averageB_ += averageStep_ * (averageA_ - averageB_);
-    }
+    // How far the voice has moved over the last kGlideHops hops.
+    const double moved = sung - recent_[static_cast<std::size_t>(recentAt_)];
+    recent_[static_cast<std::size_t>(recentAt_)] = sung;
+    recentAt_ = (recentAt_ + 1) % kGlideHops;
 
     double note;
     bool voiceMoved = false;
@@ -177,14 +183,49 @@ void Autotune::hop() noexcept {
         // starts from as sung, so the speed glides the new note in from where he put it (the old note's correction is
         // not carried over onto it, nor its average).
         slow_ = 0.0;
-        averageA_ = averageB_ = sung;
         sinceSettle_ = 0.0;
     }
-    if (!haveNote_ || note != note_) held_ = 0.0;
+    const bool noteMoved = !haveNote_ || note != note_;
+    if (noteMoved) held_ = 0.0;
     note_ = note;
     haveNote_ = true;
 
-    const double average = averageB_;
+    // A scoop or a slide into the note is not vibrato: from an onset or a new note, the average is the voice itself for
+    // the settle time and then for as long as the voice keeps moving steadily the same way. A vibrato's swing turns
+    // within about 90 ms; once the voice stops or turns, the average smooths on from where the voice then is (on the
+    // note, after a scoop that lands on it), so nothing of the scoop is left over to be kept as swing.
+    if (onset || voiceMoved) {
+        gliding_ = true;
+        glideWay_ = 0;
+    }
+    const double glideSpan = kGlideHops * hopSeconds;
+    const int way = moved >= kGlideRate * glideSpan ? 1 : moved <= -kGlideRate * glideSpan ? -1 : 0;
+    if (gliding_) {
+        if (sinceSettle_ < kSettleSeconds) {
+            if (way != 0) glideWay_ = way;
+        } else if (way == 0 || way != glideWay_) {
+            gliding_ = false;
+        }
+    }
+    const bool followsVoice = sinceSettle_ < kSettleSeconds || gliding_;
+    const bool keepToGap = followsVoice || followedVoice_;
+    followedVoice_ = followsVoice;
+    if (followsVoice) {
+        averageA_ = averageB_ = sung;
+    } else {
+        averageA_ += averageStep_ * (sung - averageA_);
+        averageB_ += averageStep_ * (averageA_ - averageB_);
+    }
+
+    // While it glides, the detector's answer is the pitch of a stretch older than the one being moved (its window and
+    // lags, and a hop, against the delay), so the voice is taken where it has got to by now: else a fast scoop would
+    // be moved past the note by the ground it covered in between.
+    double average = averageB_;
+    if (gliding_ && way != 0 && way == glideWay_) {
+        const double window = std::ceil(rate_ / rangeOf(settings_.voice).lowHz);
+        const double behind = std::max(0.0, (window + period_) * 0.5 + kHop - delay_.load(std::memory_order_relaxed));
+        average += moved / glideSpan * (behind / rate_);
+    }
     const double stretch = 1.0 + (kHumanizeMost - 1.0) * settings_.humanize * std::min(1.0, held_ / kHumanizeSeconds);
     slowGlide_ = stepFor(settings_.speedMs / 1000.0 * stretch);
     if (std::abs(average - note) * 100.0 <= settings_.toleranceCents) {
@@ -193,9 +234,21 @@ void Autotune::hop() noexcept {
         lettingGo_ = true;
     } else {
         slowGoal_ = note - average;
-        fast_ = (settings_.vibrato - 1.0) * (sung - average);
+        fast_ = (settings_.vibrato - 1.0) * (sung - averageB_);
         lettingGo_ = false;
     }
+
+    // The pull never takes the voice past the note while the voice is itself heading there: while the average is the
+    // voice itself (and the hop after), once the slow part is between none and its goal it is kept there, so as the gap
+    // closes the correction closes with it instead of lagging by the speed (which would carry the voice past the note).
+    // It glides over freely from a note changed for it (a new target or new notes: the correction is still the old
+    // note's) until it is back inside, and while letting go. Once the average smooths, its goal moves too slowly for
+    // the speed to lag it, and a vibrato's small swings of the goal around none are left alone.
+    const double least = std::min(0.0, slowGoal_), most = std::max(0.0, slowGoal_);
+    const bool inside = slow_ >= least && slow_ <= most;
+    if (lettingGo_ || !keepToGap) keepInside_ = false;
+    else if (noteMoved || !keepInside_) keepInside_ = inside;
+    else slow_ = std::clamp(slow_, least, most);
     publish(static_cast<float>(estimate.hz), static_cast<float>(estimate.hz * std::exp2((slow_ + fast_) / 12.0)));
 }
 

@@ -33,7 +33,12 @@ struct TuneReading {
 // note is left as sung. The pull on the average glides with a time constant of `speedMs`, which `humanize` lengthens
 // as a note is held (up to four times at 100 % after 300 ms). When the voice moves to a new note of the scale, the
 // average starts afresh from the voice, as at an onset, so the new note is pulled in at `speedMs` from where it was
-// sung and never pushed past it by the old note's average. Sound with no
+// sung and never pushed past it by the old note's average. After an onset or a new note the average stays the voice
+// itself for as long as the voice keeps moving steadily one way (a scoop or a slide into the note, which a vibrato's
+// swing would not do for long), so a scoop is not taken for vibrato; meanwhile the voice is taken where its movement
+// has got it by the stretch being moved, not where the detector last heard it. And while the average is the voice the
+// pull never carries the voice past the note: the correction stays between none and the whole gap to the note, except
+// while it glides over from a note that was changed for it (a new target or new notes). Sound with no
 // clear pitch (consonants, breaths, drum bleed, silence) lets go within about 10 ms, and is then passed through
 // exactly as the dry voice.
 //
@@ -104,6 +109,11 @@ private:
     double averageA_ = 0.0, averageB_ = 0.0;   // the sung pitch's average (two smoothings in a row), in semitones
     double sinceSettle_ = 0.0;                 // seconds since the average started afresh (an onset or a new note)
     double held_ = 0.0;                        // seconds since the note last changed
+    static constexpr int kGlideHops = 8;      // how far back (about 10 ms) the voice's steady movement is measured
+    std::array<double, kGlideHops> recent_{}; // the sung pitch of the last kGlideHops hops, in semitones
+    int recentAt_ = 0;                         // the oldest of them
+    bool gliding_ = false;                     // since the onset or new note, the voice has kept moving one way
+    int glideWay_ = 0;                         // that way: 1 up, -1 down, 0 not yet seen
     bool haveNote_ = false;
     double note_ = 0.0;
 
@@ -113,6 +123,8 @@ private:
     double slowGlide_ = 1.0;                   // the slow part's step toward its goal, per sample
     double fast_ = 0.0;
     bool lettingGo_ = true;                    // heading back to as sung: it lands on exactly that
+    bool keepInside_ = false;                  // the slow part is kept between 0 and its goal
+    bool followedVoice_ = false;               // the average was the voice itself at the last hop
     double lastCorrection_ = 0.0;
     double ratio_ = 1.0;
 

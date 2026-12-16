@@ -343,6 +343,82 @@ TEST_CASE("a legato step to a note sung differently is pulled in at the speed", 
     }
 }
 
+namespace {
+
+// A note scooped into from below: the furthest the output goes above both the note and the sung pitch, in cents,
+// window by window over the first 0.5 s of the input's time (from 20 ms on: at speed 0 the snap onto the note at the
+// onset is a splice that a window across it reads a few cents either way); the furthest the pitch aimed for (the
+// reading's corrected pitch, hop by hop) goes past them; and where the output has settled at 0.4 s.
+struct Scoop {
+    double worstPast;
+    double worstAimedPast;
+    double settled;
+};
+
+Scoop scoopInto(const AutotuneSettings& settings, double noteHz, double fromCents, double glideSeconds) {
+    const auto in = sungNote(kRate, noteHz, 0.6, 0.0, 5.5, fromCents, glideSeconds);
+    Autotune a;
+    a.prepare(kRate, delayFor(settings.voice, kRate), 512);
+    a.setSettings(settings);
+    a.setActive(true);
+    auto out = in;
+    processInBlocks(a, out, 256);
+    const int d = a.delaySamples();
+    Scoop s{-1.0e9, -1.0e9, 0.0};
+    for (int at = 960; at + 1536 <= 24000; at += 120) {
+        const double sungHz = pitchAt(in, at, 1536), outHz = pitchAt(out, at + d, 1536);
+        if (sungHz <= 0.0 || outHz <= 0.0) continue;
+        s.worstPast = std::max(s.worstPast, centsBetween(outHz, noteHz) - std::max(0.0, centsBetween(sungHz, noteHz)));
+    }
+    s.settled = centsBetween(pitchAt(out, 19200 + d, 2048), noteHz);
+    std::uint64_t position = 0;
+    std::vector<TuneReading> history(Autotune::kHistory);
+    const int n = a.readHistory(position, history.data(), (int) history.size());
+    for (int i = 0; i < n; ++i) {
+        const TuneReading& r = history[static_cast<std::size_t>(i)];
+        if (!r.voiced) continue;
+        s.worstAimedPast = std::max(s.worstAimedPast, centsBetween(r.correctedHz, noteHz) - std::max(0.0, centsBetween(r.sungHz, noteHz)));
+    }
+    return s;
+}
+
+}  // namespace
+
+TEST_CASE("a 150-cent scoop into a note never goes more than 5 cents past the note or the sung pitch", "[tune]") {
+    // The vibrato default (100 %) keeps the swing around the voice's average: a scoop must not be read as one.
+    struct Case {
+        const char* name;
+        Scale scale;
+        int key;
+        double noteHz;
+    };
+    for (const Case& c : {Case{"A3, chromatic", Scale::Chromatic, 0, 220.0},
+                          Case{"E4 in C major", Scale::Major, 0, noteHz(64)},
+                          Case{"E4 in E minor (the screenshot singer)", Scale::Minor, 4, noteHz(64)}}) {
+        for (double glideSeconds : {0.08, 0.06}) {
+            for (double speedMs : {20.0, 0.0}) {
+                const Scoop s = scoopInto({.key = c.key, .scale = c.scale, .speedMs = speedMs}, c.noteHz, -150.0, glideSeconds);
+                INFO(c.name << ", over " << glideSeconds * 1000 << " ms, speed " << speedMs << " ms: furthest past "
+                            << s.worstPast << " c, aimed " << s.worstAimedPast << " c, settled at " << s.settled << " c");
+                CHECK(s.worstPast < 5.0);
+                CHECK(s.worstAimedPast < 1.0);
+                CHECK(std::abs(s.settled) < 5.0);
+            }
+        }
+    }
+}
+
+TEST_CASE("a 100-cent scoop into a note with no scale note a semitone below never overshoots it", "[tune]") {
+    // Into E4 from Eb4 in C major: Eb is not in the scale, so the note chosen does not change on the way.
+    for (double speedMs : {20.0, 0.0}) {
+        const Scoop s = scoopInto({.key = 0, .scale = Scale::Major, .speedMs = speedMs}, noteHz(64), -100.0, 0.06);
+        INFO("speed " << speedMs << " ms: furthest past " << s.worstPast << " c, aimed " << s.worstAimedPast << " c, settled at " << s.settled << " c");
+        CHECK(s.worstPast < 5.0);
+        CHECK(s.worstAimedPast < 1.0);
+        CHECK(std::abs(s.settled) < 5.0);
+    }
+}
+
 TEST_CASE("a target note replaces the scale", "[tune]") {
     Autotune a;
     a.prepare(kRate, delayFor(Voice::Mid, kRate), 512);
