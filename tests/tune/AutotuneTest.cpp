@@ -320,6 +320,29 @@ TEST_CASE("switching and fast changes make no click", "[tune]") {
     }
 }
 
+TEST_CASE("a legato step to a note sung differently is pulled in at the speed", "[tune]") {
+    // A3 sung 20 cents flat, then straight on to Bb3 sung 10 cents sharp: the vibrato default (100 %) keeps the swing
+    // around the average, but the new note must not inherit the old note's average.
+    const double bFlat = noteHz(58);
+    const auto in = steppedNote(shifted(220.0, -20.0), shifted(bFlat, 10.0), 0.5);
+    for (double speedMs : {20.0, 0.0}) {
+        Autotune a;
+        a.prepare(kRate, delayFor(Voice::Mid, kRate), 512);
+        a.setSettings({.scale = Scale::Chromatic, .speedMs = speedMs});
+        a.setActive(true);
+        auto out = in;
+        a.process(out.data(), (int) out.size());
+        const int step = 24000 + a.delaySamples();   // where the step comes out
+
+        double worst = -1.0e9;
+        for (int at = step; at + 1536 <= step + 9600; at += 240) worst = std::max(worst, centsBetween(pitchAt(out, at, 1536), bFlat));
+        const double settled = centsBetween(pitchAt(out, step + (speedMs > 0.0 ? 4800 : 1440), 2048), bFlat);
+        INFO("speed " << speedMs << " ms: furthest above Bb3 " << worst << " c, settled at " << settled << " c");
+        CHECK(worst < 10.0 + 3.0);              // never more out of tune than sung
+        CHECK(std::abs(settled) < 5.0);         // within 5 speeds, or 30 ms at speed 0
+    }
+}
+
 TEST_CASE("a target note replaces the scale", "[tune]") {
     Autotune a;
     a.prepare(kRate, delayFor(Voice::Mid, kRate), 512);

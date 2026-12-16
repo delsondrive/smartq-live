@@ -11,7 +11,7 @@ namespace {
 constexpr int kHop = PitchDetector::kHop;
 constexpr double kCrossfadeSeconds = 0.020;
 constexpr double kAverageSeconds = 0.075;    // each of the average's two smoothings: about 150 ms in all
-constexpr double kSettleSeconds = 0.020;     // after an onset the average is the voice itself while the detector settles
+constexpr double kSettleSeconds = 0.020;     // after an onset or a new note the average is the voice itself for this long
 constexpr double kLetGoSeconds = 0.010;
 constexpr double kHumanizeSeconds = 0.300;
 constexpr double kHumanizeMost = 4.0;
@@ -146,13 +146,13 @@ void Autotune::hop() noexcept {
     period_ = rate_ / estimate.hz;
     if (!voiced_) {
         voiced_ = true;
-        sinceOnset_ = 0.0;
+        sinceSettle_ = 0.0;
         held_ = 0.0;
     } else {
-        sinceOnset_ += hopSeconds;
+        sinceSettle_ += hopSeconds;
         held_ += hopSeconds;
     }
-    if (sinceOnset_ < kSettleSeconds) {
+    if (sinceSettle_ < kSettleSeconds) {
         averageA_ = averageB_ = sung;
     } else {
         averageA_ += averageStep_ * (sung - averageA_);
@@ -173,12 +173,12 @@ void Autotune::hop() noexcept {
         }
     }
     if (voiceMoved) {
-        // The singer has gone to a new note: take his average with him, and keep the tuned pitch where it was so the
-        // speed glides it from there.
-        const double moved = note - note_;
-        averageA_ += moved;
-        averageB_ += moved;
-        slow_ -= (1.0 - settings_.vibrato) * moved;
+        // The singer has gone to a new note: as at an onset, his average starts afresh from where he is and the pull
+        // starts from as sung, so the speed glides the new note in from where he put it (the old note's correction is
+        // not carried over onto it, nor its average).
+        slow_ = 0.0;
+        averageA_ = averageB_ = sung;
+        sinceSettle_ = 0.0;
     }
     if (!haveNote_ || note != note_) held_ = 0.0;
     note_ = note;

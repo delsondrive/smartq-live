@@ -32,7 +32,8 @@ struct TuneReading {
 // share of the sung pitch's swing around its 150 ms average. A note whose average is within `toleranceCents` of the
 // note is left as sung. The pull on the average glides with a time constant of `speedMs`, which `humanize` lengthens
 // as a note is held (up to four times at 100 % after 300 ms). When the voice moves to a new note of the scale, the
-// average is taken to move with it, so the singer's way into the new note is kept rather than overshot. Sound with no
+// average starts afresh from the voice, as at an onset, so the new note is pulled in at `speedMs` from where it was
+// sung and never pushed past it by the old note's average. Sound with no
 // clear pitch (consonants, breaths, drum bleed, silence) lets go within about 10 ms, and is then passed through
 // exactly as the dry voice.
 //
@@ -101,7 +102,7 @@ private:
     bool voiced_ = false;
     double period_ = 240.0;                    // the input's period, in samples
     double averageA_ = 0.0, averageB_ = 0.0;   // the sung pitch's average (two smoothings in a row), in semitones
-    double sinceOnset_ = 0.0;                  // seconds since the voice was first heard
+    double sinceSettle_ = 0.0;                 // seconds since the average started afresh (an onset or a new note)
     double held_ = 0.0;                        // seconds since the note last changed
     bool haveNote_ = false;
     double note_ = 0.0;
