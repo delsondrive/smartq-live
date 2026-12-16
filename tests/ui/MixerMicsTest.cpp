@@ -241,4 +241,13 @@ TEST_CASE("the panel's mic strips: M mutes the mic, the Tune button opens the pa
     CHECK_FALSE(s.autotune(songId, lead)->on);
     REQUIRE(panel.state().strips[(std::size_t) index].tune.has_value());
     CHECK_FALSE(panel.state().strips[(std::size_t) index].tune->on);
+
+    // Show mode: the panel no longer switches it, even if a strip asks (the autotune is edited in Edit mode only, like its page).
+    s.enterShow();
+    REQUIRE(s.mode() == app::Mode::Show);
+    auto* shown = panel.stripAt(index);
+    REQUIRE(shown != nullptr);
+    REQUIRE(shown->onTuneSwitch);
+    shown->onTuneSwitch(true);
+    CHECK_FALSE(s.autotune(songId, lead)->on);
 }

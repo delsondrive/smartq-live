@@ -76,6 +76,8 @@ public:
     // Edit mode: the effects window over the content (under the top bar, the banners and any dialog), on that part's or
     // output's chain at that effect (-1: its add menu open). Nothing while a dialog is up. It closes when Show mode starts.
     void openEffects(const app::EffectsTarget&, int index);
+    // The effects window on a mic with that song's Autotune on show (EffectsWindow::showTune), as openEffects.
+    void openTune(const juce::String& songId, const juce::String& micRoleId);
     EffectsWindow& effectsWindow() { return *effects_; }
 
     TopBar& topBar() { return topBar_; }

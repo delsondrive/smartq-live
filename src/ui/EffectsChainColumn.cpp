@@ -26,6 +26,12 @@ constexpr double kReadingSeconds = 0.1;
 const juce::Colour kColumnFill{0xff0f0d13}, kCardFill{0xff1a1620}, kShownFill{0xff16211e}, kPictureFill{0xff0d0b10};
 const juce::Colour kCardBorder{0x1affffff}, kGrip{0xff5b5361}, kAddBorder{0x38ffffff};
 const juce::Colour kMenuFill{0xff1f1a26}, kMenuBorder{0x2effffff}, kMenuHot{0x1f6ff0c8};
+// A mic's sections (the live-mics mockup's .sep: 9.5 px bold dim words with a hairline after them, 6 px above a later one;
+// .mcard.tn: the Autotune card on show, violet, on #1d1828; .mcard .w: its line after the name, 10.5 px dim).
+constexpr int kHeadingHeight = 14, kHeadingAbove = 6, kNoteHeight = 16, kEdge = 3, kDetailGap = 6;
+const juce::Colour kTuneShownFill{0xff1d1828};
+
+juce::String nameOf(const juce::String& kind) { return kind == "autotune" ? juce::String("Autotune") : model::effectName(kind); }
 
 juce::Font nameFont() { return theme::font(theme::sizeBody, true); }
 juce::Font readingFont() { return theme::font(theme::sizeSmall); }
@@ -101,10 +107,14 @@ private:
     const Glyph glyph_;
 };
 
-// "+ Add effect": a dashed outline, a little brighter under the mouse and while its menu is open.
+// "+ Add effect": a dashed outline, a little brighter under the mouse and while its menu is open. "+ Autotune" is the same in
+// the Tune button's violet (the mockup's .tune.add).
 class EffectsChainColumn::AddButton : public juce::Button {
 public:
-    AddButton() : juce::Button("Add effect") { setMouseCursor(juce::MouseCursor::PointingHandCursor); }
+    AddButton(const juce::String& name, juce::String words, juce::Colour border)
+        : juce::Button(name), words_(std::move(words)), border_(border) {
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    }
 
     void paintButton(juce::Graphics& g, bool hot, bool down) override {
         const auto area = getLocalBounds().toFloat().reduced(0.5f);
@@ -113,25 +123,29 @@ public:
             g.setColour(theme::field);
             g.fillRoundedRectangle(area, kCardRadius);
         }
-        drawDashedRoundedRectangle(g, area, kCardRadius, hot || lit ? kAddBorder.withMultipliedAlpha(1.6f) : kAddBorder);
+        drawDashedRoundedRectangle(g, area, kCardRadius, hot || lit ? border_.withMultipliedAlpha(1.6f) : border_);
         g.setColour(hot ? theme::text : theme::mid);
         g.setFont(nameFont());
-        g.drawText("+ Add effect", getLocalBounds(), juce::Justification::centred, false);
+        g.drawText(words_, getLocalBounds(), juce::Justification::centred, false);
     }
+
+private:
+    const juce::String words_;
+    const juce::Colour border_;
 };
 
 // ---- A card --------------------------------------------------------------------------------------------------------------
 
 EffectsChainColumn::Card::Card(EffectsChainColumn& column, int index, Effect effect)
-    : column_(column), index_(index), kind_(effect.kind), on_(effect.on), miniature_(std::move(effect.miniature)),
+    : column_(column), index_(index), kind_(effect.kind), detail_(effect.detail), on_(effect.on), miniature_(std::move(effect.miniature)),
       history_(readsReduction(effect.kind) ? effect.history : nullptr),
       power_(std::make_unique<IconButton>(IconButton::Glyph::Power, "Power")),
       remove_(std::make_unique<IconButton>(IconButton::Glyph::Remove, "Remove")) {
-    setTitle(model::effectName(kind_));
+    setTitle(nameOf(kind_));
     setMouseCursor(juce::MouseCursor::PointingHandCursor);
     power_->onClick = [this] { if (column_.onSwitch) column_.onSwitch(index_, !on_); };
     remove_->onClick = [this] { if (column_.onRemove) column_.onRemove(index_); };
-    remove_->setTooltip("Remove " + model::effectName(kind_));
+    remove_->setTooltip("Remove " + nameOf(kind_));
     addAndMakeVisible(*power_);
     addAndMakeVisible(*remove_);
     if (miniature_ != nullptr) {
@@ -150,6 +164,12 @@ void EffectsChainColumn::Card::setOn(bool on) {
     on_ = on;
     power_->setTooltip(on ? "Switch off" : "Switch on");
     if (miniature_ != nullptr) miniature_->setDimmed(!on);
+    repaint();
+}
+
+void EffectsChainColumn::Card::setDetail(const juce::String& detail) {
+    if (detail == detail_) return;
+    detail_ = detail;
     repaint();
 }
 
@@ -196,13 +216,15 @@ void EffectsChainColumn::Card::resized() {
 
 void EffectsChainColumn::Card::paint(juce::Graphics& g) {
     const auto area = getLocalBounds().toFloat();
+    const bool tune = kind_ == "autotune";
+    const auto accent = tune ? theme::tuneViolet : theme::mint;
     if (selected_) {
-        // The mockup's .mcard.on: a mint border and a faint mint ring outside it, on a green-black.
-        g.setColour(theme::mint.withAlpha(0.35f));
+        // The mockup's .mcard.on: a mint border and a faint mint ring outside it, on a green-black (.mcard.tn: in violet).
+        g.setColour(accent.withAlpha(0.35f));
         g.drawRoundedRectangle(area.reduced(0.5f), kCardRadius + 1.0f, 1.0f);
-        g.setColour(kShownFill);
+        g.setColour(tune ? kTuneShownFill : kShownFill);
         g.fillRoundedRectangle(area.reduced(1.0f), kCardRadius);
-        g.setColour(theme::mint);
+        g.setColour(tune ? accent.withAlpha(0.8f) : accent);
         g.drawRoundedRectangle(area.reduced(1.5f), kCardRadius, 1.0f);
     } else {
         g.setColour(kCardFill);
@@ -210,19 +232,38 @@ void EffectsChainColumn::Card::paint(juce::Graphics& g) {
         g.setColour(kCardBorder);
         g.drawRoundedRectangle(area.reduced(1.5f), kCardRadius, 1.0f);
     }
+    if (tune) {
+        // The Tune button's violet edge down its left side, inside the card's corners.
+        juce::Graphics::ScopedSaveState state(g);
+        juce::Path inside;
+        inside.addRoundedRectangle(area.reduced(1.0f), kCardRadius);
+        g.reduceClipRegion(inside);
+        g.setColour(theme::tuneViolet.withAlpha(on_ ? 1.0f : 0.45f));
+        g.fillRect(area.withWidth((float) (kEdge + 1)));
+    }
 
-    // ⋮⋮: two columns of three dots.
+    // ⋮⋮: two columns of three dots, on a card that can be carried.
     auto header = header_;
-    const auto grip = header.removeFromLeft(kGripWidth).toFloat();
-    g.setColour(kGrip);
-    for (int column = 0; column < 2; ++column)
-        for (int row = 0; row < 3; ++row)
-            g.fillEllipse(grip.getX() + 1.0f + 4.0f * (float) column, grip.getCentreY() - 5.0f + 4.0f * (float) row, 2.0f, 2.0f);
-    header.removeFromLeft(kNameGap);
+    if (isMovable()) {
+        const auto grip = header.removeFromLeft(kGripWidth).toFloat();
+        g.setColour(kGrip);
+        for (int column = 0; column < 2; ++column)
+            for (int row = 0; row < 3; ++row)
+                g.fillEllipse(grip.getX() + 1.0f + 4.0f * (float) column, grip.getCentreY() - 5.0f + 4.0f * (float) row, 2.0f, 2.0f);
+        header.removeFromLeft(kNameGap);
+    }
 
+    const auto name = nameOf(kind_);
     g.setColour(on_ ? theme::text : theme::dim);
     g.setFont(nameFont());
-    g.drawText(model::effectName(kind_), header, juce::Justification::centredLeft, true);
+    const int nameWidth = std::min(header.getWidth(), widthInPixels(nameFont(), name) + 1);
+    g.drawText(name, header.removeFromLeft(nameWidth), juce::Justification::centredLeft, true);
+    if (detail_.isNotEmpty()) {
+        header.removeFromLeft(kDetailGap);
+        g.setColour(theme::dim);
+        g.setFont(theme::font(10.5f));
+        g.drawText(detail_, header, juce::Justification::centredLeft, true);
+    }
 
     if (!reading_.isEmpty()) {
         g.setColour(theme::dim);
@@ -237,6 +278,7 @@ void EffectsChainColumn::Card::paint(juce::Graphics& g) {
 void EffectsChainColumn::Card::mouseDown(const juce::MouseEvent&) { carried_ = false; }
 
 void EffectsChainColumn::Card::mouseDrag(const juce::MouseEvent& e) {
+    if (!isMovable()) return;
     if (!carried_) {
         if (e.getDistanceFromDragStart() <= kDragThreshold) return;
         carried_ = true;
@@ -326,29 +368,61 @@ void EffectsChainColumn::AddMenu::paint(juce::Graphics& g) {
 
 // ---- The column ----------------------------------------------------------------------------------------------------------
 
-EffectsChainColumn::EffectsChainColumn() : add_(std::make_unique<AddButton>()) {
+EffectsChainColumn::EffectsChainColumn() : add_(std::make_unique<AddButton>("Add effect", "+ Add effect", kAddBorder)) {
     add_->onClick = [this] {
         if (addMenuOpen()) closeAddMenu();
         else openAddMenu();
     };
     addAndMakeVisible(*add_);
+    sections_.push_back({});
 }
 
 EffectsChainColumn::~EffectsChainColumn() = default;
 
 juce::Component& EffectsChainColumn::addButton() { return *add_; }
+juce::Button* EffectsChainColumn::tuneAddButton() { return tuneAdd_ != nullptr && tuneAdd_->isVisible() ? tuneAdd_.get() : nullptr; }
 
 void EffectsChainColumn::setEffects(std::vector<Effect> effects) {
+    std::vector<Section> one(1);
+    one[0].effects = std::move(effects);
+    setSections(std::move(one));
+}
+
+void EffectsChainColumn::setSections(std::vector<Section> sections) {
     closeAddMenu();
     drag_ = {};
     for (auto& card : cards_) removeChildComponent(card.get());
     cards_.clear();
-    count_ = static_cast<int>(effects.size());
-    for (int i = 0; i < count_; ++i) {
-        cards_.push_back(std::make_unique<Card>(*this, i, std::move(effects[static_cast<size_t>(i)])));
-        cards_.back()->setSelected(i == selected_);
-        addAndMakeVisible(*cards_.back());
+    sections_.clear();
+    bool menuAdd = false, kindAdd = false;
+    juce::String kindToAdd;
+    for (auto& section : sections) {
+        Laid laid{section.heading, section.addKind, section.note, section.canAdd, cardCount(), (int) section.effects.size(), {}, {}};
+        for (auto& effect : section.effects) {
+            const int index = cardCount();
+            cards_.push_back(std::make_unique<Card>(*this, index, std::move(effect)));
+            cards_.back()->setSelected(index == selected_);
+            addAndMakeVisible(*cards_.back());
+        }
+        if (section.canAdd && section.addKind.isEmpty()) menuAdd = true;
+        if (section.canAdd && section.addKind.isNotEmpty() && !kindAdd) {
+            kindAdd = true;
+            kindToAdd = section.addKind;
+        }
+        sections_.push_back(std::move(laid));
     }
+    if (sections_.empty()) sections_.push_back({});
+    count_ = sections_.front().count;
+    add_->setVisible(menuAdd);
+    // "+ Autotune": made for the kind it adds, and kept hidden while no section offers one.
+    if (kindAdd && (tuneAdd_ == nullptr || tuneAdd_->getName() != "+ " + nameOf(kindToAdd))) {
+        if (tuneAdd_ != nullptr) removeChildComponent(tuneAdd_.get());
+        const auto words = "+ " + nameOf(kindToAdd);
+        tuneAdd_ = std::make_unique<AddButton>(words, words, kindToAdd == "autotune" ? theme::tuneViolet.withAlpha(0.45f) : kAddBorder);
+        tuneAdd_->onClick = [this, kindToAdd] { if (onAdd) onAdd(kindToAdd); };
+        addChildComponent(*tuneAdd_);
+    }
+    if (tuneAdd_ != nullptr) tuneAdd_->setVisible(kindAdd);
     layOutCards();
     repaint();
 }
@@ -388,6 +462,16 @@ void EffectsChainColumn::closeAddMenu() {
     add_->setToggleState(false, juce::dontSendNotification);
 }
 
+void EffectsChainColumn::setDetail(int index, const juce::String& detail) {
+    if (index >= 0 && index < cardCount()) card(index).setDetail(detail);
+}
+
+void EffectsChainColumn::setFootNote(const juce::String& note) {
+    if (note == footNote_) return;
+    footNote_ = note;
+    repaint();
+}
+
 void EffectsChainColumn::step(double dtSeconds) {
     for (auto& card : cards_) card->step(dtSeconds);
 }
@@ -405,15 +489,42 @@ juce::Rectangle<int> EffectsChainColumn::menuBounds() const {
     return {x, y, AddMenu::width + kShadowLeft + kShadowRight, h};
 }
 
+// Each section in turn: its heading, its cards, its add button and its note.
 void EffectsChainColumn::layOutCards() {
     const int w = getWidth() - 2 * kPad;
     int y = kPad;
-    for (auto& card : cards_) {
-        card->setBounds(kPad, y, w, Card::height);
-        y += Card::height + kGap;
+    for (size_t s = 0; s < sections_.size(); ++s) {
+        auto& section = sections_[s];
+        section.headingArea = {};
+        section.noteArea = {};
+        if (section.heading.isNotEmpty()) {
+            if (s > 0) y += kHeadingAbove;
+            section.headingArea = {kPad, y, w, kHeadingHeight};
+            y += kHeadingHeight + kGap;
+        }
+        for (int i = section.first; i < section.first + section.count; ++i) {
+            card(i).setBounds(kPad, y, w, Card::height);
+            y += Card::height + kGap;
+        }
+        if (section.canAdd) {
+            auto* button = section.addKind.isEmpty() ? add_.get() : tuneAdd_.get();
+            if (button != nullptr) {
+                button->setBounds(kPad, y, w, kAddHeight);
+                y += kAddHeight + kGap;
+            }
+        }
+        if (section.note.isNotEmpty()) {
+            section.noteArea = {kPad, y, w, kNoteHeight};
+            y += kNoteHeight + kGap;
+        }
     }
-    add_->setBounds(kPad, y, w, kAddHeight);
     if (menu_ != nullptr) menu_->setBounds(menuBounds());
+}
+
+int EffectsChainColumn::sectionOf(int index) const {
+    for (size_t s = 0; s < sections_.size(); ++s)
+        if (index >= sections_[s].first && index < sections_[s].first + sections_[s].count) return (int) s;
+    return -1;
 }
 
 void EffectsChainColumn::resized() { layOutCards(); }
@@ -422,10 +533,28 @@ void EffectsChainColumn::paint(juce::Graphics& g) {
     g.fillAll(kColumnFill);
     g.setColour(theme::hairline);
     g.fillRect(getWidth() - 1, 0, 1, getHeight());
+    for (const auto& section : sections_) {
+        if (!section.headingArea.isEmpty()) {
+            // The mockup's .sep: the words, then a hairline to the right.
+            const auto font = theme::tracked(theme::font(9.5f, true), 1.0f);
+            const int words = std::min(section.headingArea.getWidth(), widthInPixels(font, section.heading) + 1);
+            g.setColour(theme::dim);
+            g.setFont(font);
+            g.drawText(section.heading, section.headingArea.withWidth(words), juce::Justification::centredLeft, false);
+            g.setColour(theme::hairline);
+            const int x = section.headingArea.getX() + words + 8;
+            g.fillRect(x, section.headingArea.getCentreY(), std::max(0, section.headingArea.getRight() - x), 1);
+        }
+        if (!section.noteArea.isEmpty()) {
+            g.setColour(theme::dim);
+            g.setFont(theme::font(theme::sizeSmall));
+            g.drawText(section.note, section.noteArea, juce::Justification::centredLeft, true);
+        }
+    }
     g.setColour(theme::dim);
     g.setFont(theme::font(theme::sizeSmall));
-    g.drawText(slotsText(), juce::Rectangle<int>(kPad, getHeight() - kPad - 18, getWidth() - 2 * kPad, 18),
-               juce::Justification::centredLeft, true);
+    g.drawFittedText(footNote_.isNotEmpty() ? footNote_ : slotsText(),
+                     juce::Rectangle<int>(kPad, getHeight() - kPad - 32, getWidth() - 2 * kPad, 32), juce::Justification::bottomLeft, 2);
 }
 
 // Where the card carried would land: a mint line in the gap it would go into.
@@ -443,11 +572,14 @@ void EffectsChainColumn::beginDrag(int index) {
     card(index).setLifted(true);
 }
 
-// The place it would have once moved: as many of the others as have their middles above the pointer.
+// The place it would have once moved: the section's first, and as many of its others as have their middles above the pointer.
 void EffectsChainColumn::moveDrag(int index, float columnY) {
     if (drag_.index != index) return;
-    int target = 0;
-    for (int i = 0; i < cardCount(); ++i)
+    const int s = sectionOf(index);
+    if (s < 0) return;
+    const auto& section = sections_[(size_t) s];
+    int target = section.first;
+    for (int i = section.first; i < section.first + section.count; ++i)
         if (i != index && (float) card(i).getBounds().getCentreY() < columnY) ++target;
     if (target != drag_.target) {
         drag_.target = target;

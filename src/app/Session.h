@@ -170,6 +170,7 @@ public:
     // whose section holds the place (Engine::startAt).
     void playSong(const juce::String& songId, double fromSeconds, const juce::String& arrangementId = {});
     void setEditFocus(const juce::String& songId);               // the song open in an Edit page: kept loaded first
+    const juce::String& editFocus() const { return edit_focus_; }   // "" for none
 
     // This computer's MIDI ports (App makes them), so views can reach them; nullptr detaches. Each song the engine takes from
     // here on is noted with them (MidiPorts::noteSong), and attaching notes the playing and cued songs the session holds.
@@ -299,6 +300,7 @@ public:
     // Edit mode: the autotune page open for the mic, so it tunes while stopped with the settings of the song open in the
     // Edit page (setEditFocus), when that song has autotune switched on for it. Entering Show mode lets go.
     void holdTuneOpen(const juce::String& roleId, bool open);
+    bool tuneHeldOpen(const juce::String& roleId) const { return tune_open_.count(roleId) > 0; }
     tune::TuneReading tuneReading(const juce::String& roleId) const;   // nothing voiced for a mic with no autotune
     int readTuneHistory(const juce::String& roleId, std::uint64_t& position, tune::TuneReading* out, int max);
     // Mouth to ear through the app, in ms: the device's input and output latency, two buffers, the largest mic delay and

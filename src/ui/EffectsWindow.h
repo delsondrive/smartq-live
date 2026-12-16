@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -44,6 +45,13 @@ namespace sqlive::ui {
 //
 // It never opens in Show mode (show does nothing there), and entering Show mode closes it, which lets go of everything held
 // (its host: Width's Mono, a De-Ess's Listen; and the hold button). Message thread.
+//
+// On a mic (the live-mics mockup's #autotune): "Mic · heard on every output <mic> goes to", ‹ › through the rig's mics, the
+// column's two sections, the rig's modules ("EVERY SONG · THE RIG'S") and this song's Autotune card or "+ Autotune" ("THIS
+// SONG · <song>": the song open in the Edit page, or the one showTune names), and its page (ui::fx::AutotunePage) while its
+// card is on show; then Session::holdTuneOpen holds it on, even stopped, until another page shows or the window closes. Its
+// card is numbered after the rig's, its power is Session::switchAutotune and its ✕ removeAutotune. The footer says "Autotune
+// delay 2.8 ms · mic to ears 9.6 ms" (the second part only while the device says it).
 class EffectsWindow : public juce::Component, private juce::ChangeListener, private juce::Timer {
 public:
     explicit EffectsWindow(app::Session&);
@@ -52,6 +60,9 @@ public:
     // Opens on that place's chain, showing the page of the effect at that index (the first when there's none such), or with
     // index -1 the add menu open over the first effect's page. Nothing in Show mode, or for a place that doesn't exist.
     void show(const app::EffectsTarget&, int index);
+    // Opens on a mic (of the rig chosen now) with that song's Autotune on show, adding it first when the song has none (the
+    // strip's "+ Autotune"). Nothing in Show mode, for no song, or for a mic the rig hasn't.
+    void showTune(const juce::String& songId, const juce::String& micRoleId);
     void close();
     bool isOpen() const noexcept { return open_; }
 
@@ -59,6 +70,7 @@ public:
     std::function<void(const app::EffectsTarget&)> onTargetChanged;
 
     const app::EffectsTarget& target() const noexcept { return target_; }
+    const juce::String& tuneSongId() const noexcept { return tuneSong_; }   // a mic's "THIS SONG"; "" for none
     int shownIndex() const noexcept { return shown_; }          // the effect whose page shows; -1 for none
     smartq::ModulePage* page() const noexcept { return page_.get(); }
     EffectsChainColumn& column() noexcept { return column_; }
@@ -73,7 +85,7 @@ public:
     struct Footer {
         juce::String state;                  // the song's preparation; "" for an output
         juce::Colour stateColour;
-        juce::String delay;                  // an output's delay; "" for none, and for a part
+        juce::String delay;                  // an output's delay, a mic's "Autotune delay …"; "" for none, and for a part
         juce::String note{"Every change is one undo step"};
     };
     const Footer& footer() const noexcept { return footer_; }
@@ -98,6 +110,9 @@ private:
         bool stereo = false;
         std::vector<model::EffectDoc> effects;
         juce::String previousName, nextName;   // "" at either end
+        bool hasTuneSong = false;              // a mic's: the song of its "THIS SONG" section, its title, and its Autotune
+        juce::String tuneSongTitle;
+        std::optional<model::AutotuneDoc> tune;
         bool operator==(const Place&) const = default;
     };
 
@@ -111,6 +126,10 @@ private:
     void refresh();
     bool readPlace(Place&) const;
     void rebuildChain(const std::vector<model::EffectDoc>&, bool stereo);
+    void setCards(const Place&);             // the column's cards (a mic's in its two sections), from the chain made
+    int rigCount() const;                    // the chain's effects (a mic's rig modules): the Autotune card's index
+    bool tuneShown() const;                  // the Autotune's page is on show
+    void openOn(const app::EffectsTarget&, int index, const juce::String& tuneSongId);
     void dropChain();
     void showEffect(int index);
     void dropPage();
@@ -128,6 +147,8 @@ private:
     bool open_ = false;
     app::EffectsTarget target_;
     model::EffectPlace place_ = model::EffectPlace::Part;
+    juce::String tuneSong_;                  // a mic's "THIS SONG"
+    juce::String tuneHeld_;                  // the mic whose autotune this holds on (Session::holdTuneOpen); "" for none
     bool stereo_ = false;
     int shown_ = -1;
     int wanted_ = -1;                        // the effect to show once the chain has it (after an add, a move, a remove)

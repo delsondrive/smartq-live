@@ -208,6 +208,12 @@ void AppShell::openEffects(const app::EffectsTarget& target, int index) {
     raiseOverlays();
 }
 
+void AppShell::openTune(const juce::String& songId, const juce::String& micRoleId) {
+    if (session_.mode() != Mode::Edit || preShow_ != nullptr || tonight_ != nullptr || files_ != nullptr || snapshots_ != nullptr) return;
+    effects_->showTune(songId, micRoleId);
+    raiseOverlays();
+}
+
 void AppShell::answerTonightQuestion(bool keep) {
     if (tonight_ == nullptr || session_.mode() != Mode::Edit) return;
     close(tonight_);

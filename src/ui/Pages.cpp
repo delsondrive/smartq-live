@@ -36,6 +36,10 @@ void plugInPages(AppShell& shell, app::Session& session, app::AudioHost* host, a
     const auto openEffects = [&shell](const app::EffectsTarget& target, int index) { shell.openEffects(target, index); };
     mixer->panel().onOpenEffects = openEffects;
     editor->mixerDock().mixer().onOpenEffects = openEffects;
+    // A click on a mic strip's Tune button in the Song editor's mixer: the effects window on that mic, this song's Autotune.
+    editor->mixerDock().mixer().onOpenTune = [&shell](const juce::String& songId, const juce::String& micRoleId) {
+        shell.openTune(songId, micRoleId);
+    };
 
     // The New song dialog over the shell. The veil lives as long as the pages' callbacks that hold it, and is closed
     // after the dialog's callback has returned. A new song opens in the Song editor.

@@ -84,7 +84,7 @@ public:
     // AppShell::openEffects.
     std::function<void(const app::EffectsTarget&, int index)> onOpenEffects;
     // A click on a mic strip's Tune button (not its power dot, which switches this song's autotune for the mic): the autotune
-    // page for that mic, in this song. Edit mode only. Nothing is connected to it yet (the autotune window is a later step).
+    // page for that mic, in this song. Edit mode only. The Song editor's mixer opens the effects window on it (AppShell::openTune).
     std::function<void(const juce::String& songId, const juce::String& micRoleId)> onOpenTune;
     void setCompact(bool);
     int minimumHeight() const;                                    // a whole strip (a 120 px fader) and the row's scroll bar

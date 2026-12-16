@@ -160,7 +160,7 @@ void MixerPanel::openTune(int stripIndex) {
 
 void MixerPanel::switchTune(int stripIndex, bool on) {
     const auto* strip = stateOf(stripIndex);
-    if (strip == nullptr || !strip->mic || !strip->tune) return;
+    if (strip == nullptr || !strip->mic || !strip->tune || !editMode()) return;   // Edit mode only, like its page
     const auto roleId = strip->target.roleId;                     // a copy: the session's change makes the state again
     session_.switchAutotune(songId_, roleId, on);
     refresh(true);

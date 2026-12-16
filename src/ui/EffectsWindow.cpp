@@ -4,11 +4,14 @@
 #include <cmath>
 
 #include "model/Effects.h"
+#include "model/Mics.h"
 #include "ui/Helpers.h"
 #include "ui/LiveLookAndFeel.h"
 #include "ui/Theme.h"
 #include "ui/fx/ChainHost.h"
 #include "ui/fx/ChainParams.h"
+#include "ui/fx/AutotuneMiniature.h"
+#include "ui/fx/AutotunePage.h"
 #include "ui/fx/DeEssPage.h"
 #include "ui/fx/HistoryPage.h"
 #include "ui/fx/ModuleHistory.h"
@@ -56,6 +59,34 @@ const model::OutputDoc* outputOf(const model::RigDoc* rig, const juce::String& o
     return nullptr;
 }
 
+const model::InputDoc* inputOf(const model::RigDoc* rig, const juce::String& roleId, int& at) {
+    if (rig == nullptr) return nullptr;
+    for (size_t i = 0; i < rig->inputs.size(); ++i)
+        if (rig->inputs[i].roleId == roleId) {
+            at = static_cast<int>(i);
+            return &rig->inputs[i];
+        }
+    return nullptr;
+}
+
+const model::MicRoleDoc* micRoleOf(const model::BandModel& model, const juce::String& roleId) {
+    for (const auto& mic : model.band().micRoles)
+        if (mic.id == roleId) return &mic;
+    return nullptr;
+}
+
+juce::String micName(const model::BandModel& model, const juce::String& roleId) {
+    const auto* mic = micRoleOf(model, roleId);
+    return mic != nullptr ? mic->name : juce::String();
+}
+
+// "2 of 4 · Gate, EQ, Dynamic, De-Ess": the rig's modules, and the kinds a mic takes.
+juce::String rigNote(int count) {
+    juce::StringArray names;
+    for (const auto& kind : model::effectKindsFor(model::EffectPlace::Mic, false)) names.add(model::effectName(kind));
+    return juce::String(count) + " of " + juce::String(model::kMaxEffects) + kDot + names.joinIntoString(", ");
+}
+
 }  // namespace
 
 // "Hold to hear without effects", drawn as the mockup's .btn with its words bright; lit mint while held.
@@ -95,7 +126,10 @@ EffectsWindow::EffectsWindow(app::Session& session)
     hold_->onHeld = [this](bool held) { session_.holdWithoutEffects(target_, held); };
 
     column_.onSelect = [this](int index) { showEffect(index); };
-    column_.onSwitch = [this](int index, bool on) { session_.switchEffect(target_, index, on); };
+    column_.onSwitch = [this](int index, bool on) {
+        if (target_.isMic() && seen_.tune.has_value() && index == rigCount()) session_.switchAutotune(tuneSong_, target_.micRoleId, on);
+        else session_.switchEffect(target_, index, on);
+    };
     column_.onRemove = [this](int index) { removeEffect(index); };
     column_.onMove = [this](int from, int to) { moveEffect(from, to); };
     column_.onAdd = [this](const juce::String& kind) { addEffect(kind); };
@@ -118,28 +152,48 @@ smartq::HoldButton& EffectsWindow::holdButton() noexcept { return *hold_; }
 namespace {
 bool samePlace(const app::EffectsTarget& a, const app::EffectsTarget& b, const juce::String& rigId) {
     const auto rigOf = [&](const app::EffectsTarget& t) { return t.rigId.isEmpty() ? rigId : t.rigId; };
-    return a.songId == b.songId && a.partId == b.partId && a.outputId == b.outputId && (a.isPart() || rigOf(a) == rigOf(b));
+    return a.songId == b.songId && a.partId == b.partId && a.outputId == b.outputId && a.micRoleId == b.micRoleId
+           && (a.isPart() || rigOf(a) == rigOf(b));
 }
 }  // namespace
 
 void EffectsWindow::show(const app::EffectsTarget& target, int index) {
+    openOn(target, index, target.isMic() ? session_.editFocus() : juce::String());
+}
+
+void EffectsWindow::showTune(const juce::String& songId, const juce::String& micRoleId) {
+    if (session_.mode() == app::Mode::Show || songId.isEmpty() || session_.model().song(songId) == nullptr) return;
+    int at = -1;
+    if (inputOf(session_.model().rig(session_.rigId()), micRoleId, at) == nullptr) return;
+    if (!session_.autotune(songId, micRoleId).has_value() && !session_.addAutotune(songId, micRoleId)) return;
+    const app::EffectsTarget target{{}, {}, session_.rigId(), {}, micRoleId};
+    openOn(target, static_cast<int>(session_.effects(target).size()), songId);
+}
+
+void EffectsWindow::openOn(const app::EffectsTarget& target, int index, const juce::String& tuneSongId) {
     if (session_.mode() == app::Mode::Show) return;
     const auto before = target_;
+    const auto songBefore = tuneSong_;
     target_ = target;
+    tuneSong_ = target.isMic() ? tuneSongId : juce::String();
     Place place;
     if (!readPlace(place)) {
         target_ = before;
+        tuneSong_ = songBefore;
         return;
     }
     if (!open_ || !samePlace(before, target, session_.rigId())) dropChain();   // another chain: another host
+    else if (tuneSong_ != songBefore && tuneShown()) {                          // another song's Autotune: its page again
+        dropPage();
+        shown_ = -1;
+    }
     open_ = true;
     hold_->setVisible(true);
     setVisible(true);
     wanted_ = index >= 0 ? index : 0;
     refresh();
-    showEffect(params_ != nullptr && !params_->effects().empty()
-                   ? std::clamp(index >= 0 ? index : 0, 0, static_cast<int>(params_->effects().size()) - 1)
-                   : -1);
+    const int total = rigCount() + (target_.isMic() && seen_.tune.has_value() ? 1 : 0);
+    showEffect(params_ != nullptr && total > 0 ? std::clamp(index >= 0 ? index : 0, 0, total - 1) : -1);
     if (index < 0) column_.openAddMenu();
     else column_.closeAddMenu();
     lastStepMs_ = juce::Time::getMillisecondCounterHiRes();
@@ -179,6 +233,22 @@ bool EffectsWindow::readPlace(Place& place) const {
         place.stereo = part->channels == 2;
         if (at > 0) place.previousName = song->parts[static_cast<size_t>(at - 1)].name;
         if (at + 1 < static_cast<int>(song->parts.size())) place.nextName = song->parts[static_cast<size_t>(at + 1)].name;
+    } else if (target_.isMic()) {
+        if (target_.rigId.isNotEmpty() && target_.rigId != session_.rigId()) return false;   // another rig chosen: nobody hears it
+        const auto* rig = model.rig(target_.rigId.isEmpty() ? session_.rigId() : target_.rigId);
+        int at = -1;
+        if (inputOf(rig, target_.micRoleId, at) == nullptr) return false;
+        const auto* mic = micRoleOf(model, target_.micRoleId);
+        place.name = mic != nullptr ? mic->name : juce::String();
+        place.colour = mic != nullptr ? mic->colour : theme::mid;
+        place.stereo = false;                                     // a mic is mono
+        if (at > 0) place.previousName = micName(model, rig->inputs[static_cast<size_t>(at - 1)].roleId);
+        if (at + 1 < static_cast<int>(rig->inputs.size())) place.nextName = micName(model, rig->inputs[static_cast<size_t>(at + 1)].roleId);
+        if (const auto* song = tuneSong_.isNotEmpty() ? model.song(tuneSong_) : nullptr) {
+            place.hasTuneSong = true;
+            place.tuneSongTitle = song->title;
+            place.tune = session_.autotune(tuneSong_, target_.micRoleId);
+        }
     } else {
         if (target_.rigId.isNotEmpty() && target_.rigId != session_.rigId()) return false;   // another rig chosen: nobody hears it
         const auto* rig = model.rig(target_.rigId.isEmpty() ? session_.rigId() : target_.rigId);
@@ -204,25 +274,43 @@ void EffectsWindow::refresh() {
     }
     // While a song plays the session says it has changed thirty times a second: nothing to do here unless the place has.
     if (params_ != nullptr && wanted_ < 0 && place == seen_) return;
+    // A mic's Autotune card comes or goes, or its song changes: the cards are made again.
+    const bool tuneCards = place.hasTuneSong != seen_.hasTuneSong || place.tune.has_value() != seen_.tune.has_value()
+                           || place.tuneSongTitle != seen_.tuneSongTitle;
     seen_ = place;
     known_ = place.effects;
-    place_ = target_.isPart() ? model::EffectPlace::Part : model::EffectPlace::Output;
+    place_ = target_.isPart() ? model::EffectPlace::Part : target_.isMic() ? model::EffectPlace::Mic : model::EffectPlace::Output;
     refreshHeader(place);
 
     const int count = static_cast<int>(place.effects.size());
     if (params_ == nullptr || place.stereo != stereo_ || !params_->fits(place.effects)) {
         rebuildChain(place.effects, place.stereo);
+        setCards(place);
     } else {
         params_->load(place.effects);
-        for (int i = 0; i < count; ++i) column_.setOn(i, place.effects[static_cast<size_t>(i)].on);
+        if (tuneCards) {
+            setCards(place);
+        } else {
+            for (int i = 0; i < count; ++i) column_.setOn(i, place.effects[static_cast<size_t>(i)].on);
+            if (place.tune.has_value()) {
+                column_.setOn(count, place.tune->on);
+                column_.setDetail(count, fx::tuneCardText(*place.tune));
+            }
+        }
     }
     column_.setAddChoices(addChoicesFor(place.effects, place_, place.stereo));
+    column_.setFootNote(target_.isMic() ? juce::String("The voice runs through the rig's effects, then the autotune.") : juce::String());
 
+    const int total = count + (target_.isMic() && place.tune.has_value() ? 1 : 0);
     int want = wanted_ >= 0 ? wanted_ : shown_;
     wanted_ = -1;
-    want = count == 0 ? -1 : std::clamp(want < 0 ? 0 : want, 0, count - 1);
-    if (want != shown_ || (want >= 0 && page_ == nullptr)) showEffect(want);
-    else column_.setSelected(shown_);
+    want = total == 0 ? -1 : std::clamp(want < 0 ? 0 : want, 0, total - 1);
+    if (want != shown_ || (want >= 0 && page_ == nullptr)) {
+        showEffect(want);
+    } else {
+        column_.setSelected(shown_);
+        if (auto* tune = dynamic_cast<fx::AutotunePage*>(page_.get())) tune->refresh();
+    }
 
     refreshFooter();
 }
@@ -247,24 +335,60 @@ void EffectsWindow::rebuildChain(const std::vector<model::EffectDoc>& effects, b
     };
     host_ = std::make_unique<smartq::ChainHost>(*params_, stereo, smartq::ChainHost::sessionSource(session_, target_));
 
-    std::vector<EffectsChainColumn::Effect> cards;
     histories_.resize(effects.size());
+    for (size_t i = 0; i < effects.size(); ++i) {
+        const int slot = params_->slotOf(static_cast<int>(i));
+        if (slot < 0) continue;
+        const auto type = smartq::slotInfo(slot).type;
+        if (smartq::reportsReduction(type) || smartq::reportsBoost(type)) histories_[i] = std::make_unique<smartq::ModuleHistory>(*host_, slot);
+    }
+}
+
+void EffectsWindow::setCards(const Place& place) {
+    std::vector<EffectsChainColumn::Effect> cards;
+    const auto& effects = params_->effects();
     for (size_t i = 0; i < effects.size(); ++i) {
         const int slot = params_->slotOf(static_cast<int>(i));
         EffectsChainColumn::Effect card;
         card.kind = effects[i].kind;
         card.on = effects[i].on;
         if (slot >= 0) {
-            const auto type = smartq::slotInfo(slot).type;
-            if (smartq::reportsReduction(type) || smartq::reportsBoost(type))
-                histories_[i] = std::make_unique<smartq::ModuleHistory>(*host_, slot);
             card.miniature = fx::makeMiniature(effects[i].kind, *host_, slot);
             card.history = histories_[i].get();
         }
         cards.push_back(std::move(card));
     }
-    column_.setEffects(std::move(cards));
+    if (!target_.isMic()) {
+        column_.setEffects(std::move(cards));
+        return;
+    }
+    // A mic: the rig's modules, then this song's Autotune or "+ Autotune".
+    std::vector<EffectsChainColumn::Section> sections(1);
+    sections[0].heading = utf8("EVERY SONG \xc2\xb7 THE RIG'S");
+    sections[0].note = rigNote(static_cast<int>(cards.size()));
+    sections[0].effects = std::move(cards);
+    if (place.hasTuneSong) {
+        EffectsChainColumn::Section song;
+        song.heading = utf8("THIS SONG \xc2\xb7 ") + place.tuneSongTitle.toUpperCase();
+        if (place.tune.has_value()) {
+            EffectsChainColumn::Effect tune;
+            tune.kind = "autotune";
+            tune.on = place.tune->on;
+            tune.miniature = std::make_unique<fx::AutotuneMiniature>();
+            tune.detail = fx::tuneCardText(*place.tune);
+            song.effects.push_back(std::move(tune));
+            song.canAdd = false;
+        } else {
+            song.addKind = "autotune";
+        }
+        sections.push_back(std::move(song));
+    }
+    column_.setSections(std::move(sections));
 }
+
+int EffectsWindow::rigCount() const { return params_ != nullptr ? static_cast<int>(params_->effects().size()) : 0; }
+
+bool EffectsWindow::tuneShown() const { return dynamic_cast<fx::AutotunePage*>(page_.get()) != nullptr; }
 
 // The page, the cards, the histories, the host and the parameters, in that order: each reads the next.
 void EffectsWindow::dropChain() {
@@ -284,11 +408,16 @@ void EffectsWindow::dropPage() {
     }
     if (params_ != nullptr) params_->forgetGestures();          // a drag on it may never be let go of now
     if (host_ != nullptr) host_->setShownSlot(-1);
+    if (tuneHeld_.isNotEmpty()) {                                // the autotune's page has gone: it plays as the song says
+        session_.holdTuneOpen(tuneHeld_, false);
+        tuneHeld_.clear();
+    }
 }
 
 void EffectsWindow::showEffect(int index) {
-    const int count = params_ != nullptr ? static_cast<int>(params_->effects().size()) : 0;
-    if (index < 0 || index >= count) index = -1;
+    const int count = rigCount();
+    const int total = count + (target_.isMic() && seen_.tune.has_value() ? 1 : 0);
+    if (index < 0 || index >= total) index = -1;
     if (index == shown_ && (page_ != nullptr || index < 0)) {
         column_.setSelected(shown_);
         return;
@@ -298,10 +427,23 @@ void EffectsWindow::showEffect(int index) {
     column_.setSelected(shown_);
     if (shown_ < 0 || host_ == nullptr) {
         repaint(pageArea());                                      // the hint in its place
+        refreshFooter();
+        return;
+    }
+    if (shown_ == count) {                                        // a mic's Autotune: on while its page is open, even stopped
+        page_ = std::make_unique<fx::AutotunePage>(session_, tuneSong_, target_.micRoleId);
+        pageHolder_.addAndMakeVisible(*page_);
+        page_->setBounds(pageHolder_.getLocalBounds());
+        tuneHeld_ = target_.micRoleId;
+        session_.holdTuneOpen(tuneHeld_, true);
+        page_->pageShown();
+        repaint(pageArea());
+        refreshFooter();
         return;
     }
     const int slot = params_->slotOf(shown_);
     page_ = fx::makeModulePage(params_->effects()[static_cast<size_t>(shown_)].kind, *host_, slot);
+    refreshFooter();
     if (page_ == nullptr) return;
     if (const auto* history = histories_[static_cast<size_t>(shown_)].get()) {
         if (auto* historyPage = dynamic_cast<smartq::HistoryPage*>(page_.get())) historyPage->setHistory(history);
@@ -317,14 +459,16 @@ void EffectsWindow::showEffect(int index) {
 
 void EffectsWindow::refreshHeader(const Place& place) {
     title_ = place.name;
-    subtitle_ = target_.isPart() ? "Effects in " + quoted(place.songTitle) + kDot + "heard on every output " + place.name + " goes to"
-                                 : "Effects on " + place.name + kDot + "every song";
+    subtitle_ = target_.isPart()  ? "Effects in " + quoted(place.songTitle) + kDot + "heard on every output " + place.name + " goes to"
+                : target_.isMic() ? "Mic" + kDot + "heard on every output " + place.name + " goes to"
+                                  : "Effects on " + place.name + kDot + "every song";
     dot_ = place.colour;
     previous_.setButtonText(utf8("\xe2\x80\xb9 ") + place.previousName);
     next_.setButtonText(place.nextName + utf8(" \xe2\x80\xba"));
     previous_.setVisible(place.previousName.isNotEmpty());
     next_.setVisible(place.nextName.isNotEmpty());
-    hold_->setTooltip("While held, " + place.name + " plays without its effects, at the same loudness");
+    hold_->setTooltip(target_.isMic() ? "While held, " + place.name + " plays its dry voice, without its effects or its autotune"
+                                      : "While held, " + place.name + " plays without its effects, at the same loudness");
     resized();
     const auto p = panel();
     repaint(p.withHeight(kHeaderHeight));
@@ -350,11 +494,22 @@ void EffectsWindow::refreshFooter() {
                 footer.stateColour = theme::caution;
                 break;
         }
+    } else if (target_.isMic()) {
+        // The mic's whole delay (its autotune's, kept all night), and mouth to ear while the device says it.
+        int samples = 0;
+        for (const auto& mic : session_.mics())
+            if (mic.roleId == target_.micRoleId) samples = mic.delaySamples;
+        const double rate = session_.sampleRate();
+        footer.delay = "Autotune delay " + juce::String(rate > 0.0 ? 1000.0 * samples / rate : 0.0, 1) + " ms";
+        if (const double ears = session_.micToEarsMs(); ears > 0.0) footer.delay += kDot + "mic to ears " + juce::String(ears, 1) + " ms";
+        if (tuneShown()) footer.note = "On while this page is open, even stopped" + kDot + "every change is one undo step";
     } else if (const int samples = session_.outputEffectsDelaySamples(); samples > 0 && session_.sampleRate() > 0.0) {
         footer.delay = "Delay " + juce::String(1000.0 * samples / session_.sampleRate(), 1) + " ms, all outputs kept together"
                        + kDot + "a Limit switched off still delays them";
     }
-    if (footer.state == footer_.state && footer.delay == footer_.delay && footer.stateColour == footer_.stateColour) return;
+    if (footer.state == footer_.state && footer.delay == footer_.delay && footer.stateColour == footer_.stateColour
+        && footer.note == footer_.note)
+        return;
     footer_ = footer;
     const auto p = panel();
     repaint(p.withTop(p.getBottom() - kFooterHeight));
@@ -375,6 +530,12 @@ app::EffectsTarget EffectsWindow::neighbour(int step) const {
     const auto rigId = target_.rigId.isEmpty() ? session_.rigId() : target_.rigId;
     const auto* rig = model.rig(rigId);
     int at = -1;
+    if (target_.isMic()) {
+        if (inputOf(rig, target_.micRoleId, at) == nullptr) return {};
+        const int to = at + step;
+        if (to < 0 || to >= static_cast<int>(rig->inputs.size())) return {};
+        return {{}, {}, target_.rigId, {}, rig->inputs[static_cast<size_t>(to)].roleId};
+    }
     if (outputOf(rig, target_.outputId, at) == nullptr) return {};
     const int to = at + step;
     if (to < 0 || to >= static_cast<int>(rig->outputs.size())) return {};
@@ -383,20 +544,27 @@ app::EffectsTarget EffectsWindow::neighbour(int step) const {
 
 void EffectsWindow::moveTo(int step) {
     const auto to = neighbour(step);
-    if (to.partId.isEmpty() && to.outputId.isEmpty()) return;
-    show(to, 0);
+    if (to.partId.isEmpty() && to.outputId.isEmpty() && to.micRoleId.isEmpty()) return;
+    openOn(to, 0, tuneSong_);                                     // a mic's neighbour keeps the song
     if (open_ && onTargetChanged) onTargetChanged(to);
 }
 
 void EffectsWindow::addEffect(const juce::String& kind) {
-    const int count = params_ != nullptr ? static_cast<int>(params_->effects().size()) : 0;
-    wanted_ = count;                                              // the one added, once the chain has it
-    if (!session_.addEffect(target_, kind)) wanted_ = -1;
+    wanted_ = rigCount();                                         // the one added, once the chain has it (or the Autotune)
+    const bool added = kind == "autotune" ? target_.isMic() && session_.addAutotune(tuneSong_, target_.micRoleId)
+                                          : session_.addEffect(target_, kind);
+    if (!added) wanted_ = -1;
 }
 
 void EffectsWindow::removeEffect(int index) {
-    const int count = params_ != nullptr ? static_cast<int>(params_->effects().size()) : 0;
-    wanted_ = shown_ > index ? shown_ - 1 : shown_ == index ? std::min(index, count - 2) : shown_;
+    const int count = rigCount();
+    if (target_.isMic() && seen_.tune.has_value() && index == count) {   // the Autotune
+        wanted_ = shown_ == index ? index - 1 : shown_;
+        if (!session_.removeAutotune(tuneSong_, target_.micRoleId)) wanted_ = -1;
+        return;
+    }
+    const int total = count + (target_.isMic() && seen_.tune.has_value() ? 1 : 0);
+    wanted_ = shown_ > index ? shown_ - 1 : shown_ == index ? std::min(index, total - 2) : shown_;
     if (!session_.removeEffect(target_, index)) wanted_ = -1;
 }
 
