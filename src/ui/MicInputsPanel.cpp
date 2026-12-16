@@ -464,9 +464,11 @@ void MicInputsPanel::paint(juce::Graphics& g) {
                    banner_.withTrimmedLeft(12).withRight(taken - 8), juce::Justification::centredLeft, false);
     }
 
-    // Mic to ears: the number, its parts, and (right) the direct monitoring sentence in caution.
+    // Mic to ears: the number with its parts to its right (the mockup's .big and .note), and at the right the direct monitoring
+    // sentence in caution, in a block at most 440 wide.
     auto area = summary_;
-    auto left = area.removeFromLeft(std::min(area.getWidth() / 2, 520));
+    const auto right = area.removeFromRight(std::min(440, area.getWidth() / 2));
+    auto left = area.withTrimmedRight(26);
     g.setColour(theme::dim);
     g.setFont(captionFont());
     g.drawText("Mic to ears", left.removeFromTop(16), juce::Justification::centredLeft, false);
@@ -479,15 +481,16 @@ void MicInputsPanel::paint(juce::Graphics& g) {
     g.drawText(number, big.removeFromLeft(numberW), juce::Justification::centredLeft, false);
     g.setColour(theme::text);
     g.setFont(bigFont());
-    g.drawText(unit, big, juce::Justification::centredLeft, false);
+    g.drawText(unit, big.removeFromLeft(static_cast<int>(std::ceil(widthOf(bigFont(), unit)))), juce::Justification::centredLeft, false);
+    big.removeFromLeft(24);
     g.setColour(theme::dim);
     g.setFont(noteFont());
-    g.drawText(shorten(state_.breakdown, noteFont(), static_cast<float>(area.getWidth() + left.getWidth())), left.withHeight(kNoteHeight), juce::Justification::centredLeft, false);
+    g.drawText(shorten(state_.breakdown, noteFont(), static_cast<float>(big.getWidth())), big.withSizeKeepingCentre(big.getWidth(), kNoteHeight),
+               juce::Justification::centredLeft, false);
 
-    area.removeFromLeft(26);
     g.setColour(theme::caution);
     g.setFont(theme::font(theme::sizeBody));
-    g.drawFittedText(kDirectMonitoring, area.withTrimmedTop(16), juce::Justification::topLeft, 3);
+    g.drawFittedText(kDirectMonitoring, right.withTrimmedTop(16), juce::Justification::topLeft, 3, 1.0f);   // wrapped, never squeezed
 }
 
 // ---- What the gestures do ----------------------------------------------------------------------------------------------

@@ -263,6 +263,15 @@ TEST_CASE("Apply to every song asks once, then copies all but key and scale", "[
     REQUIRE(f.s.addAutotune(f.songId, f.lead));
     REQUIRE(f.s.addAutotune(other, f.lead));
     ui::fx::AutotunePage page(f.s, f.songId, f.lead);
+    // At the width the window gives it at 1920 px, the button has room for its words (it was once squeezed to 32 px).
+    page.setBounds(0, 0, 1300, 620);
+    bool found = false;
+    for (auto* child : page.getChildren())
+        if (auto* button = dynamic_cast<juce::Button*>(child); button != nullptr && button->getButtonText().startsWith("Apply to every song")) {
+            found = true;
+            CHECK(button->getWidth() > 100);
+        }
+    CHECK(found);
     page.beginGesture();
     page.setKnob(TuneKnob::Humanize, 35.0);
     page.endGesture();

@@ -44,6 +44,15 @@ namespace sqlive::ui {
 //   remote-setup   Setup's phone remote page: the server on, one phone waiting and two let in
 //   effects-window the effects window over the Mixer, as the mockup's #chain: the first song's Keys with an EQ and a Dynamic,
 //                  played to bar 10, the add menu out, and the song changed since it was last prepared for the show
+// The live-mics mockup's frames, with the demo band's two mics (screens::dressMics: Lead vox and BV 1 on the rig's inputs 1
+// and 2, with their rig effects, autotune on Lead vox in the first song and on both in the second) and a made-up singer on
+// the inputs (screens::DemoSinger, the engine run straight from the picture):
+//   mics-strips    #strips: the Song editor's mixer on the first song ending with the mic strips, Lead vox selected, played
+//                  to bar 10 with the meters and the input meters moving
+//   autotune       #autotune: the effects window on Lead vox, this song's Autotune page with its pitch graph after a phrase
+//   mics-setup     #setup: Setup's audio and routing with the Mic inputs box on an ASIO device at 128 (overridden facts)
+//   show-mics      #show: Show mode's main view, the first song playing, BV 1's autotune off tonight
+//   stage-mics     the stage view at the same moment, with its amber "BV 1: autotune off tonight"
 juce::StringArray screenNames();
 
 // The named screen at that size; an invalid Image for an unknown name, or when the demo band couldn't be made.

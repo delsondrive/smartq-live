@@ -527,8 +527,9 @@ void AutotunePage::resized() {
     formant_->setBounds(voice.removeFromTop(kSwitchH).withWidth(formant_->idealWidth()));
 
     // On the right: Apply to every song…, and what it does under it.
-    applyColumn_ = row.removeFromRight(std::min(applyWidth, std::max(0, row.getWidth())))
-                       .withSizeKeepingCentre(std::min(applyWidth, std::max(0, row.getWidth())), kApplyHeight + kLine + kNote);
+    // (The width is worked out first: removeFromRight shrinks row before the arguments of what follows it are read.)
+    const int applyColumnWidth = std::min(applyWidth, std::max(0, row.getWidth()));
+    applyColumn_ = row.removeFromRight(applyColumnWidth).withSizeKeepingCentre(applyColumnWidth, kApplyHeight + kLine + kNote);
     apply_->setBounds(applyColumn_.withHeight(kApplyHeight).withTrimmedLeft(std::max(0, applyColumn_.getWidth() - apply_->idealWidth())));
 }
 

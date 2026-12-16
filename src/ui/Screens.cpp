@@ -35,6 +35,7 @@
 #include "ui/NewComputerPage.h"
 #include "ui/Pages.h"
 #include "ui/RemoteSetupPage.h"
+#include "ui/ScreensMics.h"
 #include "ui/SetlistsPage.h"
 #include "ui/SetupPage.h"
 #include "ui/SongEditorPage.h"
@@ -682,6 +683,55 @@ juce::Image render(const juce::String& name, int width, int height) {
                 session.commands().run("sectionType.set", model::jsonObject({{"typeId", "solo"}, {"cueClip", path}}));
         session.commands().run("sectionType.set", model::jsonObject({{"typeId", "breakdown"}, {"cueClip", ""}}));
         if (auto* setup = scene.page<SetupPage>(Page::Setup)) setup->showSubTab(SetupPage::SubTab::CueVoice);
+    } else if (name == "mics-strips" || name == "autotune") {
+        // The live-mics mockup's #strips: the first song's mixer ending with Lead vox (selected) and BV 1, played to bar 10
+        // with someone singing; its #autotune: the window on Lead vox's Autotune, its graph after a sung phrase.
+        const auto songId = scene.songIdAt(0);
+        const auto mics = screens::dressMics(session, songId, scene.songIdAt(1));
+        if (auto* setlists = scene.page<SetlistsPage>(Page::Setlists); mics.ok() && setlists != nullptr && setlists->onOpenSong)
+            setlists->onOpenSong(songId);
+        auto* editor = scene.page<SongEditorPage>(Page::SongEditor);
+        if (!mics.ok() || editor == nullptr) return {};
+        screens::DemoSinger singer(session);
+        if (name == "autotune") {
+            shell.openTune(songId, mics.lead);
+            shell.setBounds(0, 0, width, height);
+            pump();
+            singer.sing(7.43, [&shell] { shell.effectsWindow().step(1.0 / 30.0); });   // ends on the A3, sung 18 cents sharp
+            return shot();
+        }
+        dressSongMix(session, songId);
+        dressSongEffects(session, songId);
+        session.playSong(songId, 0.0);
+        for (int i = 0; i < 6000 && session.now().seconds < 21.6; ++i) session.advanceWithoutDevice(kRate / 100);
+        pump();
+        auto& mixer = editor->mixerDock().mixer();
+        mixer.selectStrip(5);                                     // Click, Cues, Keys, Bass, Perc, then Lead vox
+        singer.sing(1.0, [&mixer] { mixer.tickMeters(juce::Time::getMillisecondCounterHiRes()); });
+        session.flushNow();
+    } else if (name == "mics-setup") {
+        // The mockup's #setup: Mic inputs with the two mics, on an ASIO device at 128 (as the device would prepare the engine),
+        // someone singing into them; the routing grid's MICS rows under it.
+        if (!screens::dressMics(session, scene.songIdAt(0), scene.songIdAt(1)).ok()) return {};
+        session.commands().run("rig.set", model::jsonObject({{"rigId", session.rigId()}, {"bufferSize", 128}}));
+        session.engine().prepare(kRate, 128);
+        session.setDevice(kRate, 2);
+        auto* setup = scene.page<SetupPage>(Page::Setup);
+        if (setup == nullptr) return {};
+        setup->micInputs().overrideDevice({true, 8, 128, 0, 0});
+        screens::DemoSinger(session).sing(0.5, [] { pump(); });
+    } else if (name == "show-mics" || name == "stage-mics") {
+        // The mockup's #show: the first song playing in Show mode, BV 1's autotune off tonight; or the stage view then.
+        const auto mics = screens::dressMics(session, scene.songIdAt(0), scene.songIdAt(1));
+        if (!mics.ok() || !session.addAutotune(scene.songIdAt(0), mics.bv)) return {};
+        scene.settle();
+        session.enterShow();
+        scene.wantStageView(name == "stage-mics");
+        scene.playUntil(22.0);
+        session.setTuneOffTonight(mics.bv, true);
+        pump();
+        auto* view = dynamic_cast<MainView*>(shell.currentContent());
+        screens::DemoSinger(session).sing(0.5, [view] { if (view != nullptr) view->mixer().tickMeters(juce::Time::getMillisecondCounterHiRes()); });
     } else {
         return {};
     }
@@ -694,7 +744,8 @@ juce::Image render(const juce::String& name, int width, int height) {
 juce::StringArray screenNames() {
     return {"main-view", "stage-playing", "stage-looping", "stage-between", "stage-loading", "preshow-check", "interrupted",
             "welcome", "new-computer", "setlists", "new-song", "song-editor", "song-parts", "add-parts", "outputs", "routing",
-            "midi-setup", "cue-voice", "snapshots", "remote-setup", "effects-window"};
+            "midi-setup", "cue-voice", "snapshots", "remote-setup", "effects-window", "mics-strips", "autotune", "mics-setup",
+            "show-mics", "stage-mics"};
 }
 
 juce::Image renderScreen(const juce::String& name, int width, int height) {

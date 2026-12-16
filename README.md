@@ -19,6 +19,8 @@ The Cubase-style mixer is in: real faders, live meters, pan, solo and keyboard e
 
 Effects on parts and outputs are in: an EQ, Dynamic, De-Ess, Width or Transient on a part, and an EQ, Dynamic, Limit or Width on an output (Smart Q's modules), heard live in Edit mode and prepared for Show mode.
 
+Live mics are in: up to 4 mics per rig, each through the rig's Gate, EQ, Dynamic and De-Ess and this song's Autotune, to the outputs whose mix sends it, with **TUNE** in Show mode to drop to the dry voice for the night. Live mics need your interface's ASIO driver (add them on Setup's **Mic inputs**); keep the buffer at 128 or below, and turn off your interface's direct monitoring for these inputs, or singers hear themselves twice.
+
 A song's parts can be changed in the Song editor: add parts with **+ Add parts** or by dropping stems on the tracks, replace a part's audio by dropping a file on its track or with **Replace audio…**, and remove a part with **Del**, each one undo step.
 
 On Windows the window has no separate title strip: the top bar is the title bar (drag its empty parts to move the window; minimise, maximise and close sit at its right end).
