@@ -303,9 +303,14 @@ public:
     bool tuneHeldOpen(const juce::String& roleId) const { return tune_open_.count(roleId) > 0; }
     tune::TuneReading tuneReading(const juce::String& roleId) const;   // nothing voiced for a mic with no autotune
     int readTuneHistory(const juce::String& roleId, std::uint64_t& position, tune::TuneReading* out, int max);
-    // Mouth to ear through the app, in ms: the device's input and output latency, two buffers, the largest mic delay and
-    // the slowest chain of an output that gets a mic. 0 with no mics, or while the attached AudioHost has no device open.
+    // Mouth to ear through the app, in ms: the device's round trip (deviceRoundTripSamples), the largest mic delay and the
+    // slowest chain of an output that gets a mic. 0 with no mics, or while the attached AudioHost has no device open.
     double micToEarsMs() const;
+    // The device's share of mic to ears, in samples. The buffers are counted in the driver's latencies: JUCE passes ASIO's
+    // ASIOGetLatencies on as they are, and those already hold the buffer (the input's is the age of a block's first
+    // sample, the output's the time it takes to be heard). So each way is its latency, or one buffer when the driver says
+    // less (0: none given, as with no device).
+    static int deviceRoundTripSamples(int bufferSize, int inputLatency, int outputLatency) noexcept;
     double audioLoad() const;                                    // 0 to 1, the attached AudioHost's; 0 without one
     int dropouts() const;                                        // since the host's last reset; -1 when the driver can't tell
     std::uint64_t micsBuilt() const { return mics_built_; }      // for tests: how many LiveMics have been made

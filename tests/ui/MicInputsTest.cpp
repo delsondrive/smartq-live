@@ -6,6 +6,7 @@
 #include "app/PreShowCheck.h"
 #include "tests/support/DemoSession.h"
 #include "tests/support/Params.h"
+#include "ui/Helpers.h"
 #include "ui/MicInputsPanel.h"
 #include "ui/RoutingGrid.h"
 
@@ -91,6 +92,12 @@ TEST_CASE("mic to ears is the session's, with its parts named, and each smaller 
     // No autotune and no chain here: the parts the text names are the buffer's and the device's.
     CHECK_FALSE(state.breakdown.contains("autotune"));
     CHECK_FALSE(state.breakdown.contains("output effects"));
+    // The driver's latencies hold the buffers: input and output name what each says beyond its buffer, the buffers once each.
+    auto device = asio(8, 128);
+    device.inputLatencySamples = 160;  device.outputLatencySamples = 200;
+    const auto parts = makeMicInputsState(s, device).breakdown;
+    INFO(parts);
+    CHECK(parts.startsWith(juce::String("input 0.7") + kDot + "output 1.5" + kDot + "buffers 5.3"));
     // Above 128 each of 128 and 64 is offered; at or below it only the smaller ones.
     auto big = asio(8, 512);
     const auto offers = makeMicInputsState(s, big).offers;

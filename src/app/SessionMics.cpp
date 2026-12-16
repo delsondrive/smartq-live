@@ -240,14 +240,19 @@ int Session::readTuneHistory(const juce::String& roleId, std::uint64_t& position
 
 void Session::attachAudioHost(const AudioHost* host) { host_ = host; }
 
+int Session::deviceRoundTripSamples(int bufferSize, int inputLatency, int outputLatency) noexcept {
+    // Each way, the driver's latency already holds its buffer (see Session.h): never add the buffers on top.
+    return std::max(inputLatency, bufferSize) + std::max(outputLatency, bufferSize);
+}
+
 double Session::micToEarsMs() const {
     const auto* rig = model_.rig(rig_id_);
     const double rate = engine_.sampleRate();
     if (rig == nullptr || rig->inputs.empty() || rate <= 0.0) return 0.0;
     if (host_ != nullptr && !host_->isOpen()) return 0.0;        // no device: nothing to say
     const int buffer = host_ != nullptr ? host_->bufferSize() : engine_.maxBlockFrames();
-    int samples = 2 * buffer;
-    if (host_ != nullptr) samples += host_->inputLatencySamples() + host_->outputLatencySamples();
+    const int samples = host_ != nullptr ? deviceRoundTripSamples(buffer, host_->inputLatencySamples(), host_->outputLatencySamples())
+                                   : deviceRoundTripSamples(buffer, 0, 0);
     int delay = 0;
     for (const auto& input : rig->inputs) delay = std::max(delay, model::micDelaySamples(model_, input.roleId, rate));
     // The mic skips the outputs' alignment delay: only the chain of the output it goes through holds it back.

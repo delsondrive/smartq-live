@@ -95,12 +95,15 @@ MicInputsState makeMicInputsState(const app::Session& session, const MicDeviceFa
     }
     state.canAdd = static_cast<int>(rig->inputs.size()) < model::kMaxMics;
 
-    // Mic to ears as the session works it out; its parts from the device's own numbers, the chains' share being what is left.
+    // Mic to ears as the session works it out (Session::deviceRoundTripSamples); its parts from the device's own numbers, the
+    // chains' share being what is left. The driver's latencies already hold the buffers, so "input" and "output" name only
+    // what each says beyond its buffer, and "buffers" the two buffers, each counted once.
     const double rate = rig->sampleRate;
     const double total = session.micToEarsMs();
     int delay = 0;
     for (const auto& mic : mics) delay = std::max(delay, mic.delaySamples);
-    const double input = msOf(device.inputLatencySamples, rate), output = msOf(device.outputLatencySamples, rate);
+    const double input = msOf(std::max(0, device.inputLatencySamples - state.bufferSize), rate);
+    const double output = msOf(std::max(0, device.outputLatencySamples - state.bufferSize), rate);
     const double buffers = msOf(2.0 * state.bufferSize, rate), autotune = msOf(delay, rate);
     const double chains = total > 0.0 ? std::max(0.0, total - input - output - buffers - autotune) : 0.0;
     if (total > 0.0 && !state.rows.empty()) {
@@ -113,7 +116,8 @@ MicInputsState makeMicInputsState(const app::Session& session, const MicDeviceFa
     if (!state.rows.empty() && state.bufferSize > 128)           // at 128 or below there is nothing to offer
         for (const int size : {128, 64})
             if (size < state.bufferSize) {
-                const double ms = total + msOf(2.0 * (size - state.bufferSize), rate);   // only the buffers' share moves
+                // Only the buffers move, one each way, whether inside the driver's latencies or counted for them.
+                const double ms = total + msOf(2.0 * (size - state.bufferSize), rate);
                 state.offers.push_back({size, ms, "Switch to " + juce::String(size) + kDot + "about " + msText(ms)});
             }
     return state;

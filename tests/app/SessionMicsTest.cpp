@@ -251,11 +251,21 @@ TEST_CASE("an output that gets a mic plays its Limit's lookahead at 1 ms at most
     CHECK(s.liveChain(out)->latencySamples() <= 48);
 }
 
-TEST_CASE("mic to ears adds the device's delays, two buffers, the largest mic delay and the output chains", "[session-mics]") {
+TEST_CASE("the device's round trip counts each buffer once, inside the driver's latencies", "[session-mics]") {
+    // ASIO's latencies (as JUCE passes them on) already hold the buffer: an interface at 128 saying 160 in and 200 out
+    // takes 360 samples there and back, not 360 plus two more buffers.
+    CHECK(app::Session::deviceRoundTripSamples(128, 160, 200) == 360);
+    CHECK(app::Session::deviceRoundTripSamples(128, 128, 128) == 256);
+    // A driver that gives less than a buffer (0: none, or no device) is taken to take the buffer each way.
+    CHECK(app::Session::deviceRoundTripSamples(512, 0, 0) == 1024);
+    CHECK(app::Session::deviceRoundTripSamples(256, 300, 40) == 556);
+}
+
+TEST_CASE("mic to ears adds the device's round trip, the largest mic delay and the output chains", "[session-mics]") {
     DemoSession d; auto& s = *d.session;
     CHECK(s.micToEarsMs() == 0.0);                               // no mics
     const auto id = addMic(s, "Lead vox");
-    // The demo device: 48 kHz, 512-sample buffers, no latency of its own reported.
+    // The demo device: 48 kHz, 512-sample buffers, no latency of its own reported: a buffer each way.
     CHECK(s.micToEarsMs() == Catch::Approx(2.0 * 512 / 48.0));
     REQUIRE(s.addAutotune(d.setlist().entries[0].songId, id));
     const int delay = model::micDelaySamples(s.model(), id, kRate);
