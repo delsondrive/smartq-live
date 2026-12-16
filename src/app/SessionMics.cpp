@@ -315,9 +315,11 @@ void Session::refreshMics() {
         live_mics_ = nullptr;
         if (!mic_shapes_.empty()) {
             std::vector<engine::LiveMics::Mic> list;
-            for (const auto& shape : mic_shapes_)
-                list.push_back({std::max(0, shape.channel - 1), shape.role, model::dbToGain(inputIn(rig, shape.roleId) != nullptr ? inputIn(rig, shape.roleId)->gainDb : 0.0f),
+            for (const auto& shape : mic_shapes_) {
+                const auto* input = inputIn(rig, shape.roleId);
+                list.push_back({std::max(0, shape.channel - 1), shape.role, model::dbToGain(input != nullptr ? input->gainDb : 0.0f),
                                 live_effects_.micChain(shape.roleId), shape.delaySamples});
+            }
             live_mics_ = engine::LiveMics::make(std::move(list), rate, block);
             ++mics_built_;
         }

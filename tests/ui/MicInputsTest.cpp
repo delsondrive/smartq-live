@@ -208,6 +208,7 @@ TEST_CASE("the banner's choice sets the rig's buffer", "[mic-inputs]") {
     panel.switchBuffer(128);
     CHECK(s.model().rig(s.rigId())->bufferSize == 128);
     CHECK(chosen == 1);
+    panel.overrideDevice(asio(8, 128));                          // the device opened again at 128
     CHECK_FALSE(panel.offering());
 }
 
@@ -228,4 +229,42 @@ TEST_CASE("a mic's slots open the effects window on that mic", "[mic-inputs]") {
     CHECK(opened[0].second == 0);
     CHECK(opened[1].second == -1);
     CHECK(panel.slotBounds(0, 0).getWidth() > 0);
+}
+
+TEST_CASE("the buffer offer shows whenever a mic is on a rig above 128, and Not now hides it for the visit", "[mic-inputs]") {
+    DemoSession d; auto& s = *d.session;
+    CHECK(makeMicInputsState(s, asio(8, 512)).offers.empty());   // no mics, 512: nothing to offer
+    REQUIRE(s.addMic({}, "Lead vox"));
+    const auto at256 = makeMicInputsState(s, asio(8, 256)).offers;
+    REQUIRE(at256.size() == 2);
+    CHECK(at256[0].bufferSize == 128);  CHECK(at256[1].bufferSize == 64);
+    CHECK(at256[0].ms > at256[1].ms);
+    CHECK(makeMicInputsState(s, asio(8, 128)).offers.empty());
+
+    // A panel made with the mic already there (Setup reopened, the app restarted) offers it, without any add.
+    MicInputsPanel panel(s, nullptr);
+    panel.setSize(1200, 400);
+    panel.overrideDevice(asio(8, 256));
+    CHECK(panel.offering());
+    CHECK(panel.switchButton(0).isVisible());  CHECK(panel.dismissButton().isVisible());
+    const int with = panel.idealHeight();
+    panel.dismissBanner();
+    CHECK_FALSE(panel.offering());
+    CHECK_FALSE(panel.switchButton(0).isVisible());
+    CHECK(panel.idealHeight() < with);
+    panel.setVisible(false);
+    panel.setVisible(true);                                      // a new visit
+    CHECK(panel.offering());
+}
+
+TEST_CASE("a refused add leaves its message, and the next good gesture clears it", "[mic-inputs]") {
+    DemoSession d; auto& s = *d.session;
+    for (int i = 0; i < 4; ++i) REQUIRE(s.addMic({}, "Mic " + juce::String(i)));
+    MicInputsPanel panel(s, nullptr);
+    panel.setSize(1200, 400);
+    panel.overrideDevice(asio());
+    panel.addMic(s.mics()[0].roleId);                            // already on the rig
+    CHECK(panel.lastMessage().contains("up to 4"));
+    panel.setGain(0, 3.0f, "g");
+    CHECK(panel.lastMessage().isEmpty());
 }

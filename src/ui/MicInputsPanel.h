@@ -87,7 +87,8 @@ public:
     void chooseInput(int row, int channel);
     void setGain(int row, float db, const juce::String& gestureId);
     void switchBuffer(int size);                                  // the banner's choice
-    bool offering() const { return offer_; }                      // the banner is up
+    bool offering() const { return !dismissed_ && !state_.offers.empty(); }   // the banner is up: a mic, a buffer above 128, not dismissed
+    void dismissBanner();                                         // "Not now": gone for this visit of the page
     juce::String lastMessage() const { return message_; }
 
     std::function<void(const app::EffectsTarget&, int index)> onOpenEffects;
@@ -96,6 +97,7 @@ public:
 
     PillButton& addButton() { return add_; }                     // for tests
     PillButton& switchButton(int i) { return switch_[i]; }         // for tests: 0 = 128, 1 = 64
+    PillButton& dismissButton() { return dismiss_; }              // for tests
     int rowCount() const { return static_cast<int>(rows_.size()); }
     juce::Rectangle<int> slotBounds(int row, int slot) const;     // for tests: in the panel; slot = the chain's place, the one after the last is "+"
     void clickSlot(int row, int slot);                            // what a click on it does
@@ -125,9 +127,10 @@ private:
     app::MeterReader meters_;
     PillButton add_;
     PillButton switch_[2];                                        // the banner's choices: 128, then 64
+    PillButton dismiss_;
     juce::ScopedMessageBox box_;
     std::vector<std::unique_ptr<RowControls>> rows_;
-    bool fresh_ = false, offer_ = false;
+    bool dismissed_ = false;
     int height_ = 0;
     juce::String message_;
     juce::Rectangle<int> head_, banner_, summary_;

@@ -303,10 +303,12 @@ public:
 // ---- The panel ---------------------------------------------------------------------------------------------------------
 
 MicInputsPanel::MicInputsPanel(app::Session& session, const app::AudioHost* host)
-    : session_(session), host_(host), meters_(session.meters()), add_("+ Add mic"), switch_{PillButton("Switch to 128"), PillButton("Switch to 64")} {
+    : session_(session), host_(host), meters_(session.meters()), add_("+ Add mic"), dismiss_("Not now"), switch_{PillButton("Switch to 128"), PillButton("Switch to 64")} {
     addAndMakeVisible(add_);
     addChildComponent(switch_[0]);
     addChildComponent(switch_[1]);
+    addChildComponent(dismiss_);
+    dismiss_.onClick = [this] { dismissBanner(); };
     add_.onClick = [this] { addMenu(); };
     switch_[0].onClick = [this] { switchBuffer(128); };
     switch_[1].onClick = [this] { switchBuffer(64); };
@@ -333,6 +335,7 @@ void MicInputsPanel::changeListenerCallback(juce::ChangeBroadcaster*) { refresh(
 
 void MicInputsPanel::visibilityChanged() {
     if (isVisible()) {
+        dismissed_ = false;                                       // a new visit of the page offers it again
         refresh(true);
         startTimerHz(30);
     } else {
@@ -364,14 +367,11 @@ int MicInputsPanel::heightFor(const MicInputsState& state, bool offering) const 
 void MicInputsPanel::refresh(bool force) {
     // Hidden, it waits until it is shown: the session's changes come 30 times a second while a song plays.
     if (!force && !shownWithParents(*this)) {
-        fresh_ = false;
         return;
     }
-    fresh_ = true;
     auto next = makeMicInputsState(session_, facts());
     const bool same = next == state_;
     state_ = std::move(next);
-    if (state_.rows.empty() || state_.offers.empty()) offer_ = false;   // nothing to offer: the banner goes
     bool rebuilt = rows_.size() != state_.rows.size();
     if (rebuilt) {
         rows_.clear();
@@ -385,11 +385,12 @@ void MicInputsPanel::refresh(bool force) {
     add_.setEnabled(editable() && state_.canAdd);
     for (int i = 0; i < 2; ++i) {
         const auto offer = std::find_if(state_.offers.begin(), state_.offers.end(), [&](const MicInputsState::Offer& o) { return o.bufferSize == (i == 0 ? 128 : 64); });
-        switch_[i].setVisible(offer_ && offer != state_.offers.end());
+        switch_[i].setVisible(offering() && offer != state_.offers.end());
         if (offer != state_.offers.end()) switch_[i].setButtonText(offer->text);
         switch_[i].setEnabled(editable());
     }
-    const int height = heightFor(state_, offer_);
+    dismiss_.setVisible(offering());
+    const int height = heightFor(state_, offering());
     if (height != height_) {
         height_ = height;
         if (onLayoutChanged) onLayoutChanged();
@@ -413,10 +414,13 @@ void MicInputsPanel::resized() {
     }
     area.removeFromTop(10 - kRowGap);
     banner_ = {};
-    if (offer_ && !state_.offers.empty()) {
+    if (offering()) {
         banner_ = area.removeFromTop(kBannerHeight);
         area.removeFromTop(4);
         auto buttons = banner_.reduced(10, 0);
+        const int dw = dismiss_.idealWidth();
+        dismiss_.setBounds(buttons.removeFromRight(dw).withSizeKeepingCentre(dw, 28));
+        buttons.removeFromRight(8);
         for (int i = 1; i >= 0; --i) {
             const int w = switch_[i].idealWidth();
             switch_[i].setBounds(buttons.removeFromRight(w).withSizeKeepingCentre(w, 28));
@@ -435,8 +439,8 @@ void MicInputsPanel::paint(juce::Graphics& g) {
     g.drawText("MIC INPUTS", title, juce::Justification::centredLeft, false);
     head_.removeFromLeft(10);
     g.setFont(noteFont());
-    const auto note = state_.asio ? juce::String("Live all the time, in Edit and Show mode. Up to " + juce::String(model::kMaxMics) + ".") : kAsioSentence;
-    g.setColour(state_.asio ? theme::dim : theme::caution);
+    const auto note = message_.isNotEmpty() ? message_ : state_.asio ? juce::String("Live all the time, in Edit and Show mode. Up to " + juce::String(model::kMaxMics) + ".") : kAsioSentence;
+    g.setColour(state_.asio && message_.isEmpty() ? theme::dim : theme::caution);   // a refusal, or the ASIO sentence, in caution
     g.drawText(shorten(note, noteFont(), static_cast<float>(std::max(0, head_.getWidth() - add_.getWidth() - 10))), head_, juce::Justification::centredLeft, false);
     if (!state_.asio) return;
 
@@ -488,7 +492,16 @@ void MicInputsPanel::paint(juce::Graphics& g) {
 
 // ---- What the gestures do ----------------------------------------------------------------------------------------------
 
-void MicInputsPanel::say(const juce::String& message) { message_ = message; }
+void MicInputsPanel::say(const juce::String& message) {
+    if (message == message_) return;
+    message_ = message;
+    repaint();
+}
+
+void MicInputsPanel::dismissBanner() {
+    dismissed_ = true;
+    refresh(true);
+}
 
 bool MicInputsPanel::run(const juce::String& command, const juce::var& params) {
     if (!editable()) return false;
@@ -506,10 +519,8 @@ void MicInputsPanel::addMic(const juce::String& existingRoleId) {
         });
         return;
     }
-    const bool first = state_.rows.empty();
     const bool added = session_.addMic(existingRoleId, {});
     say(added ? juce::String() : "That mic can't be added: a rig has up to " + juce::String(model::kMaxMics) + " mics, each once.");
-    offer_ = offer_ || (added && first);
     refresh(true);
 }
 
@@ -519,10 +530,8 @@ void MicInputsPanel::addNewMic(const juce::String& name) {
         say("Give the mic a name.");
         return;
     }
-    const bool first = state_.rows.empty();
     const bool added = session_.addMic({}, name.trim());
     say(added ? juce::String() : "That mic can't be added: a rig has up to " + juce::String(model::kMaxMics) + " mics.");
-    offer_ = offer_ || (added && first);
     refresh(true);
 }
 
@@ -538,19 +547,20 @@ void MicInputsPanel::chooseInput(int row, int channel) {
         return;
     }
     session_.setMicInput(state_.rows[static_cast<std::size_t>(row)].roleId, channel);
+    say({});
     refresh(true);
 }
 
 void MicInputsPanel::setGain(int row, float db, const juce::String& gestureId) {
     if (!editable() || !juce::isPositiveAndBelow(row, static_cast<int>(state_.rows.size()))) return;
     session_.setMicGain(state_.rows[static_cast<std::size_t>(row)].roleId, juce::jlimit(kGainMin, kGainMax, db), gestureId);
+    say({});
     refresh(true);
 }
 
 void MicInputsPanel::switchBuffer(int size) {
     const auto* rig = session_.model().rig(session_.rigId());
     if (rig == nullptr || !run("rig.set", jsonObject({{"rigId", rig->id}, {"bufferSize", size}}))) return;
-    offer_ = false;
     refresh(true);
     if (onBufferChosen) onBufferChosen();
 }
