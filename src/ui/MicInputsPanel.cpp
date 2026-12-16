@@ -74,8 +74,8 @@ MicInputsState makeMicInputsState(const app::Session& session, const MicDeviceFa
     const auto* rig = session.model().rig(session.rigId());
     if (rig == nullptr) return state;
     state.bufferSize = device.bufferSize > 0 ? device.bufferSize : rig->bufferSize;
-    if (!device.asio) return state;                               // a rig's mics play only through ASIO: nothing is offered
-
+    // Without ASIO the rig's mics are still listed, so they can be removed (a rig's mics play only through ASIO, and the
+    // pre-show check won't start the show with them on it); nothing else is offered.
     const auto mics = session.mics();
     for (const auto& mic : mics) {
         MicInputsState::Row row{mic.roleId, mic.name, mic.colour, mic.channel, mic.gainDb, {}};
@@ -88,6 +88,7 @@ MicInputsState makeMicInputsState(const app::Session& session, const MicDeviceFa
         }
         state.rows.push_back(std::move(row));
     }
+    if (!device.asio) return state;
     for (const auto& role : session.model().band().micRoles) {
         const bool onRig = std::any_of(rig->inputs.begin(), rig->inputs.end(), [&](const model::InputDoc& i) { return i.roleId == role.id; });
         if (!onRig) state.addChoices.emplace_back(role.id, role.name);
@@ -182,15 +183,17 @@ public:
         more_.setTooltip("Remove this mic input. The mic stays in the band, with its autotune.");
     }
 
-    void set(const MicInputsState::Row& row, int inputs, bool editable) {
+    // Without ASIO only the remove is offered: the input, the gain and the chain wait for the driver.
+    void set(const MicInputsState::Row& row, int inputs, bool editable, bool asio) {
         row_ = row;
+        asio_ = asio;
         const int count = std::max({inputs, row.channel, 1});
         juce::StringArray items;
         for (int i = 1; i <= count; ++i) items.add("Input " + juce::String(i));
         if (items != input_.items() || input_.selected() != row.channel - 1) input_.setItems(items, row.channel - 1);
         if (!gain_.isBeingEdited()) gain_.show(row.gainDb);
-        input_.setEnabled(editable);
-        gain_.setEnabled(editable);
+        input_.setEnabled(editable && asio);
+        gain_.setEnabled(editable && asio);
         more_.setEnabled(editable);
         repaint();
     }
@@ -272,12 +275,14 @@ public:
 
         const int shown = visibleSlots();
         const int count = static_cast<int>(row_.effects.size());
+        if (!asio_) g.beginTransparencyLayer(0.4f);                // waiting for the driver: dimmed, and a click does nothing
         for (int i = 0; i < std::min(count, shown); ++i) stripeffects::paintSlot(g, slot(i).toFloat(), row_.effects[static_cast<std::size_t>(i)], false, false);
-        if (count < shown) stripeffects::paintEmptySlot(g, slot(count).toFloat(), true);
+        if (count < shown && asio_) stripeffects::paintEmptySlot(g, slot(count).toFloat(), true);
+        if (!asio_) g.endTransparencyLayer();
     }
 
     void mouseDown(const juce::MouseEvent& e) override {
-        if (e.mods.isPopupMenu()) return;
+        if (e.mods.isPopupMenu() || !asio_) return;
         const int shown = visibleSlots();
         for (int i = 0; i < shown; ++i)
             if (slot(i).contains(e.getPosition())) {
@@ -298,6 +303,7 @@ public:
     float shown_ = 0.0f, painted_ = -1.0f;
     double clipUntil_ = 0.0;
     bool clip_ = false;
+    bool asio_ = true;
 };
 
 // ---- The panel ---------------------------------------------------------------------------------------------------------
@@ -354,8 +360,8 @@ void MicInputsPanel::timerCallback() {
 
 int MicInputsPanel::heightFor(const MicInputsState& state, bool offering) const {
     int h = 2 * kPadY + kHeadHeight;
-    if (!state.asio) return h;
     const int rows = static_cast<int>(state.rows.size());
+    if (!state.asio) return rows == 0 ? h : h + rows * kRowHeight + (rows - 1) * kRowGap;   // the rows, to remove
     h += rows == 0 ? kEmptyHeight : rows * kRowHeight + (rows - 1) * kRowGap;
     if (rows > 0) {
         if (offering && !state.offers.empty()) h += 10 + kBannerHeight;
@@ -380,7 +386,7 @@ void MicInputsPanel::refresh(bool force) {
             addAndMakeVisible(*rows_.back());
         }
     }
-    for (int i = 0; i < static_cast<int>(rows_.size()); ++i) rows_[static_cast<std::size_t>(i)]->set(state_.rows[static_cast<std::size_t>(i)], state_.inputCount, editable());
+    for (int i = 0; i < static_cast<int>(rows_.size()); ++i) rows_[static_cast<std::size_t>(i)]->set(state_.rows[static_cast<std::size_t>(i)], state_.inputCount, editable(), state_.asio);
     add_.setVisible(state_.asio);
     add_.setEnabled(editable() && state_.canAdd);
     for (int i = 0; i < 2; ++i) {
@@ -406,12 +412,11 @@ void MicInputsPanel::resized() {
     auto area = getLocalBounds().reduced(kPadX, kPadY);
     head_ = area.removeFromTop(kHeadHeight);
     add_.setBounds(head_.removeFromRight(add_.idealWidth()).withSizeKeepingCentre(add_.idealWidth(), 28));
-    if (!state_.asio) return;
-    if (rows_.empty()) return;
     for (std::size_t i = 0; i < rows_.size(); ++i) {
         rows_[i]->setBounds(area.removeFromTop(kRowHeight));
         area.removeFromTop(kRowGap);
     }
+    if (!state_.asio || rows_.empty()) return;
     area.removeFromTop(10 - kRowGap);
     banner_ = {};
     if (offering()) {
@@ -539,13 +544,13 @@ void MicInputsPanel::addNewMic(const juce::String& name) {
 }
 
 void MicInputsPanel::removeMic(const juce::String& roleId) {
-    if (!editable() || !state_.asio) return;
+    if (!editable()) return;                                      // with or without ASIO: the way to take the mics off
     say(session_.removeMic(roleId) ? juce::String() : "That mic can't be removed now.");
     refresh(true);
 }
 
 void MicInputsPanel::chooseInput(int row, int channel) {
-    if (!editable() || !juce::isPositiveAndBelow(row, static_cast<int>(state_.rows.size()))) {
+    if (!editable() || !state_.asio || !juce::isPositiveAndBelow(row, static_cast<int>(state_.rows.size()))) {
         refresh(true);
         return;
     }
@@ -555,7 +560,7 @@ void MicInputsPanel::chooseInput(int row, int channel) {
 }
 
 void MicInputsPanel::setGain(int row, float db, const juce::String& gestureId) {
-    if (!editable() || !juce::isPositiveAndBelow(row, static_cast<int>(state_.rows.size()))) return;
+    if (!editable() || !state_.asio || !juce::isPositiveAndBelow(row, static_cast<int>(state_.rows.size()))) return;
     session_.setMicGain(state_.rows[static_cast<std::size_t>(row)].roleId, juce::jlimit(kGainMin, kGainMax, db), gestureId);
     say({});
     refresh(true);
@@ -574,8 +579,14 @@ juce::Rectangle<int> MicInputsPanel::slotBounds(int row, int slot) const {
     return r.slot(slot).translated(r.getX(), r.getY());
 }
 
+MicInputsPanel::RowOffers MicInputsPanel::rowOffers(int row) const {
+    if (!juce::isPositiveAndBelow(row, static_cast<int>(rows_.size()))) return {};
+    const auto& r = *rows_[static_cast<std::size_t>(row)];
+    return {r.input_.isEnabled(), r.gain_.isEnabled(), r.asio_, r.more_.isEnabled()};
+}
+
 void MicInputsPanel::clickSlot(int row, int slot) {
-    if (!juce::isPositiveAndBelow(row, static_cast<int>(state_.rows.size())) || !onOpenEffects) return;
+    if (!state_.asio || !juce::isPositiveAndBelow(row, static_cast<int>(state_.rows.size())) || !onOpenEffects) return;
     const auto& mic = state_.rows[static_cast<std::size_t>(row)];
     const bool filled = slot >= 0 && slot < static_cast<int>(mic.effects.size());
     onOpenEffects(app::EffectsTarget{{}, {}, session_.rigId(), {}, mic.roleId}, filled ? slot : -1);

@@ -27,8 +27,9 @@ struct MicDeviceFacts {
 };
 MicDeviceFacts micDeviceFacts(const app::AudioHost*);             // nullptr (tests, screenshots): no ASIO
 
-// What Setup's Mic inputs section shows (the mockup's #setup MIC INPUTS box), for the rig chosen now. Without ASIO nothing
-// is offered: no rows (a rig's mics play only through ASIO), no choices, canAdd false.
+// What Setup's Mic inputs section shows (the mockup's #setup MIC INPUTS box), for the rig chosen now. Without ASIO the
+// rig's mics are still listed (to be removed: they play only through ASIO), but nothing else: no choices, canAdd false,
+// no mic to ears or offers.
 struct MicInputsState {
     struct Row {
         juce::String roleId, name;
@@ -64,8 +65,9 @@ MicInputsState makeMicInputsState(const app::Session&, const app::AudioHost&);
 // gain (a number box: drag it, or double-click and type; -24 to +24 dB) with the input meter and the clip light, and the rig
 // chain's slots, each opening the effects window on that mic (onOpenEffects, index -1 to add one). "+ Add mic" offers the
 // band's mics not on this rig, then "New mic…" (asks a name); a row's "⋯" removes the mic input (the role stays). Under the
-// rows "Mic to ears" with its parts, and the direct monitoring sentence in caution. Without ASIO the box says only "Live mics
-// need your interface's ASIO driver". Adding the first mic with a buffer above 128 shows a banner with "Switch to 128" and
+// rows "Mic to ears" with its parts, and the direct monitoring sentence in caution. Without ASIO the box says "Live mics
+// need your interface's ASIO driver" and lists the rig's mics only to remove them (their input, gain and chain dimmed).
+// Adding the first mic with a buffer above 128 shows a banner with "Switch to 128" and
 // "Switch to 64" and what each gives; choosing runs rig.set bufferSize (the page opens the device again, onBufferChosen).
 //
 // Every change is a command in Edit mode only. It refreshes on Session::changes() while shown, and the meters at 30 Hz. It
@@ -99,6 +101,10 @@ public:
     PillButton& switchButton(int i) { return switch_[i]; }         // for tests: 0 = 128, 1 = 64
     PillButton& dismissButton() { return dismiss_; }              // for tests
     int rowCount() const { return static_cast<int>(rows_.size()); }
+    struct RowOffers {                                            // for tests: what a row lets you do now
+        bool input = false, gain = false, slots = false, remove = false;
+    };
+    RowOffers rowOffers(int row) const;
     juce::Rectangle<int> slotBounds(int row, int slot) const;     // for tests: in the panel; slot = the chain's place, the one after the last is "+"
     void clickSlot(int row, int slot);                            // what a click on it does
 

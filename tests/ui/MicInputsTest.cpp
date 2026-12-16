@@ -3,6 +3,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "app/PreShowCheck.h"
 #include "tests/support/DemoSession.h"
 #include "tests/support/Params.h"
 #include "ui/MicInputsPanel.h"
@@ -65,12 +66,13 @@ TEST_CASE("a full rig cannot add another mic", "[mic-inputs]") {
     CHECK_FALSE(state.canAdd);
 }
 
-TEST_CASE("without ASIO nothing is offered", "[mic-inputs]") {
+TEST_CASE("without ASIO the rig's mics are listed, to remove, and nothing is offered", "[mic-inputs]") {
     DemoSession d; auto& s = *d.session;
     REQUIRE(s.addMic({}, "Lead vox"));
     const auto state = makeMicInputsState(s, MicDeviceFacts{});
     CHECK_FALSE(state.asio);
-    CHECK(state.rows.empty());
+    REQUIRE(state.rows.size() == 1);
+    CHECK(state.rows[0].name == "Lead vox");
     CHECK(state.addChoices.empty());
     CHECK_FALSE(state.canAdd);
     CHECK(state.micToEars.isEmpty());
@@ -149,6 +151,47 @@ TEST_CASE("without ASIO the panel shows only its sentence and does nothing", "[m
     panel.addNewMic("Lead vox");
     CHECK(s.mics().empty());
     CHECK(panel.rowCount() == 0);
+}
+
+TEST_CASE("without ASIO a rig with a mic offers only its Remove, which clears the pre-show blocker", "[mic-inputs][preshow]") {
+    // A rig set up with mics, opened on a computer without the interface's ASIO driver: Setup must give a way out.
+    DemoSession d; auto& s = *d.session;
+    REQUIRE(s.addMic({}, "Lead vox"));
+    app::CheckInputs in{true, "Test device", 48000.0, 512, 2, {true, false, 100}};
+    in.inputsAvailable = false;
+    const auto blocked = [&] {
+        for (const auto& item : app::runPreShowCheck(s, in))
+            if (item.id == "mics.driver") return item.level == app::CheckItem::Level::Blocker;
+        return false;
+    };
+    REQUIRE(blocked());
+
+    MicInputsPanel panel(s, nullptr);
+    panel.setSize(1200, 400);
+    CHECK_FALSE(panel.state().asio);
+    CHECK_FALSE(panel.addButton().isVisible());
+    REQUIRE(panel.rowCount() == 1);
+    CHECK(panel.idealHeight() > 2 * 10 + 28);                    // the row has its room under the sentence
+    const auto offers = panel.rowOffers(0);
+    CHECK(offers.remove);
+    CHECK_FALSE(offers.input);
+    CHECK_FALSE(offers.gain);
+    CHECK_FALSE(offers.slots);
+    int opened = 0;
+    panel.onOpenEffects = [&](const app::EffectsTarget&, int) { ++opened; };
+    panel.clickSlot(0, 0);
+    CHECK(opened == 0);                                          // the chain waits for the driver
+    panel.chooseInput(0, 3);
+    CHECK(s.mics()[0].channel == 1);                             // as does the input
+    panel.setGain(0, 6.0f, "g");
+    CHECK(s.mics()[0].gainDb == 0.0f);                           // and the gain
+
+    panel.removeMic(s.mics()[0].roleId);
+    CHECK(s.mics().empty());
+    CHECK(s.commands().undoWords() == "remove mic");
+    CHECK(panel.rowCount() == 0);
+    CHECK_FALSE(blocked());
+    CHECK(app::mayEnterShow(app::runPreShowCheck(s, in)));
 }
 
 TEST_CASE("the panel adds, moves, tunes and removes mics as commands in Edit mode only", "[mic-inputs]") {
