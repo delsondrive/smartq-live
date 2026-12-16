@@ -134,6 +134,13 @@ void Session::setMute(const LevelTarget& target, bool mute) {
     if (mute) mic_muted_.insert(target.roleId);
     else mic_muted_.erase(target.roleId);
     refreshMics();
+    // In Show mode it is one of tonight's changes, as a part's mute is: the show's memory mutes it again after a restart
+    // (tonight only, never the band folder).
+    if (mode_ == Mode::Show && tonight_.hasMicMute(target.roleId) != mute) {
+        tonight_.setMicMute(target.roleId, mute);
+        tonightChanged();
+        return;
+    }
     changed();
 }
 

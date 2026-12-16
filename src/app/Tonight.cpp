@@ -38,6 +38,7 @@ std::optional<Kind> kindNamed(const juce::String& name) {
 }
 
 LevelTarget partTarget(const juce::String& songId, const juce::String& partId) { return {Kind::Part, songId, partId, {}, {}}; }
+LevelTarget micTarget(const juce::String& roleId) { return {Kind::Mic, {}, {}, {}, roleId}; }
 
 std::optional<float> numberIn(const juce::var& v) {
     if (!(v.isInt() || v.isInt64() || v.isDouble())) return std::nullopt;
@@ -64,6 +65,20 @@ void Tonight::setLevel(const LevelTarget& target, std::optional<float> db) {
 
 void Tonight::setMute(const juce::String& songId, const juce::String& partId, bool mute) {
     mutes_[partTarget(songId, partId)] = mute;
+}
+
+void Tonight::setMicMute(const juce::String& roleId, bool mute) {
+    if (mute) mutes_[micTarget(roleId)] = true;
+    else mutes_.erase(micTarget(roleId));
+}
+
+bool Tonight::hasMicMute(const juce::String& roleId) const { return mutes_.count(micTarget(roleId)) > 0; }
+
+std::vector<juce::String> Tonight::micMutes() const {
+    std::vector<juce::String> roles;
+    for (const auto& entry : mutes_)
+        if (entry.first.kind == Kind::Mic) roles.push_back(entry.first.roleId);
+    return roles;
 }
 
 void Tonight::setPan(const LevelTarget& target, int pan) {
@@ -101,7 +116,7 @@ model::SongDoc Tonight::apply(model::SongDoc song) const {
                 if (part.id == target.partId) part.gainDb = *db;
     }
     for (const auto& [target, mute] : mutes_) {
-        if (target.songId != song.id) continue;
+        if (target.kind != Kind::Part || target.songId != song.id) continue;
         for (auto& part : song.parts)
             if (part.id == target.partId) part.mute = mute;
     }
@@ -157,7 +172,8 @@ juce::String Tonight::toJson() const {
                            {"outputId", target.outputId}, {"roleId", target.roleId},
                            {"db", db.has_value() ? juce::var(*db) : juce::var()}}));
     for (const auto& [target, mute] : mutes_)
-        mutes.add(jsonObject({{"songId", target.songId}, {"partId", target.partId}, {"mute", mute}}));
+        if (target.kind == Kind::Mic) mutes.add(jsonObject({{"kind", nameOf(target.kind)}, {"roleId", target.roleId}, {"mute", mute}}));
+        else mutes.add(jsonObject({{"songId", target.songId}, {"partId", target.partId}, {"mute", mute}}));
     for (const auto& [target, pan] : pans_)
         pans.add(jsonObject({{"kind", nameOf(target.kind)}, {"songId", target.songId}, {"partId", target.partId},
                              {"outputId", target.outputId}, {"roleId", target.roleId}, {"pan", pan}}));
@@ -181,6 +197,10 @@ Tonight Tonight::fromJson(const juce::String& text) {
         for (const auto& item : *mutes) {
             const auto mute = item.getProperty("mute", {});
             if (!mute.isBool()) continue;
+            if (item.getProperty("kind", {}).toString() == nameOf(Kind::Mic)) {   // a mic's (a file from before has only parts')
+                tonight.setMicMute(item.getProperty("roleId", {}).toString(), (bool) mute);
+                continue;
+            }
             tonight.setMute(item.getProperty("songId", {}).toString(), item.getProperty("partId", {}).toString(), (bool) mute);
         }
     }
@@ -227,7 +247,8 @@ std::vector<std::pair<juce::String, juce::var>> Tonight::asCommands(const juce::
         }
     }
     for (const auto& [target, mute] : mutes_)
-        commands.emplace_back("part.set", jsonObject({{"songId", target.songId}, {"partId", target.partId}, {"mute", mute}}));
+        if (target.kind == Kind::Part)                           // a mic's mute is the session's, never a document's: nothing to write
+            commands.emplace_back("part.set", jsonObject({{"songId", target.songId}, {"partId", target.partId}, {"mute", mute}}));
     for (const auto& [target, pan] : pans_) {
         if (target.kind == Kind::Part)
             commands.emplace_back("part.set", jsonObject({{"songId", target.songId}, {"partId", target.partId}, {"pan", pan}}));

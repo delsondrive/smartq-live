@@ -136,6 +136,37 @@ TEST_CASE("a mic's level in Show mode is for tonight only, and keeping tonight's
     CHECK_FALSE(s.hasTonightChanges());
 }
 
+TEST_CASE("a mic muted in Show mode is still muted after a restart into the show, and never written", "[session-mics]") {
+    DemoSession d; auto root = d.session->folder().root();
+    const auto id = addMic(*d.session, "Lead vox");
+    const LevelTarget mic{LevelTarget::Kind::Mic, {}, {}, {}, id};
+    d.session->enterShow();
+    d.session->setMute(mic, true);
+    CHECK(d.session->muted(mic));
+    CHECK(d.session->changedTonight(mic));
+    CHECK(d.session->hasTonightChanges());
+    d.session.reset();                                           // as if the app had closed mid-show
+    d.session = std::make_unique<Session>(*d.settings, root);  d.session->setDevice(48000.0, 2);  d.settle();
+    REQUIRE(d.session->mode() == Mode::Show);
+    CHECK(d.session->muted(mic));                                // the show's memory mutes it again
+    const std::vector<float> input((std::size_t) kRate, 0.25f);
+    CHECK(feed(*d.session, input, 0, 8192).back() == 0.0f);      // and it is silent
+    d.session->setMute(mic, false);                              // unmuted in the show: no longer one of tonight's changes
+    CHECK_FALSE(d.session->changedTonight(mic));
+    CHECK_FALSE(d.session->hasTonightChanges());
+
+    d.session->setMute(mic, true);
+    REQUIRE(d.session->leaveShow());
+    CHECK(d.session->keepTonightChanges().isEmpty());            // nothing to write: a mic's mute is never a document's
+    CHECK(d.session->muted(mic));                                // still muted, as kept
+    d.session->enterShow();
+    d.session->setMute(mic, false);
+    d.session->setMute(mic, true);
+    REQUIRE(d.session->leaveShow());
+    d.session->dropTonightChanges();
+    CHECK_FALSE(d.session->muted(mic));                          // dropped: live again
+}
+
 TEST_CASE("autotune off tonight is never kept nor written, and leaving the show clears it", "[session-mics]") {
     DemoSession d; auto& s = *d.session;
     const auto id = addMic(s, "Lead vox");

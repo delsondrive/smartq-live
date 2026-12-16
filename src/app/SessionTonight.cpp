@@ -9,7 +9,8 @@
 namespace sqlive::app {
 
 bool Session::changedTonight(const LevelTarget& target) const {
-    return tonight_.has(target) || (target.kind == LevelTarget::Kind::Part && tonight_.hasMute(target.songId, target.partId));
+    return tonight_.has(target) || (target.kind == LevelTarget::Kind::Part && tonight_.hasMute(target.songId, target.partId))
+           || (target.kind == LevelTarget::Kind::Mic && tonight_.hasMicMute(target.roleId));
 }
 
 bool Session::hasTonightChanges() const { return !tonight_.isEmpty(); }
@@ -39,7 +40,9 @@ juce::String Session::keepTonightChanges() {
 
 void Session::dropTonightChanges() {
     if (tonight_.isEmpty()) return;
+    for (const auto& roleId : tonight_.micMutes()) mic_muted_.erase(roleId);   // a mic muted tonight is live again
     tonight_.clear();
+    refreshMics();
     tonightChanged();                                            // the documents' levels go back to the engine
 }
 
@@ -59,6 +62,7 @@ void Session::restoreShow() {
     const auto memory = settings_.showMemory(folder_.root());
     // Kept after leaving a show until the user keeps or drops it: still heard, and the question is asked again.
     tonight_ = Tonight::fromJson(memory.tonightJson);
+    for (const auto& roleId : tonight_.micMutes()) mic_muted_.insert(roleId);   // muted in the show: muted again
     if (!memory.inShow) return;
     mode_ = Mode::Show;
     cues_.setShowRunning(true);

@@ -30,6 +30,11 @@ class Tonight {
 public:
     void setLevel(const LevelTarget&, std::optional<float> db);   // nullopt = not sent (Mix only; ignored for the others)
     void setMute(const juce::String& songId, const juce::String& partId, bool);
+    // A live mic muted in Show mode (a Mic target in the mutes): kept so a restart into the show mutes it again. Unmuting it
+    // takes it out. A mic's mute is the session's, never a document's, so keeping tonight's changes writes nothing for it.
+    void setMicMute(const juce::String& roleId, bool mute);
+    bool hasMicMute(const juce::String& roleId) const;
+    std::vector<juce::String> micMutes() const;                   // the mics muted tonight, by role id
     // A Part target: the song's pan for that part. A Mix target: an own pan for that role on that output (a role that
     // followed the song stops following it, tonight only). Limited to -100..100; other kinds are ignored. Tonight never
     // links a role again: linking is offered in Edit mode only.
@@ -55,7 +60,7 @@ public:
 
 private:
     std::map<LevelTarget, std::optional<float>> levels_;
-    std::map<LevelTarget, bool> mutes_;                           // keyed by a Part target
+    std::map<LevelTarget, bool> mutes_;                           // keyed by a Part target, or a Mic target (always true)
     std::map<LevelTarget, int> pans_;                             // keyed by a Part or a Mix target
 };
 
