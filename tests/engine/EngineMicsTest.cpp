@@ -364,19 +364,25 @@ TEST_CASE("process with mics allocates and frees nothing", "[engine][mics]") {
     std::vector<float> l0(kBlock), r0(kBlock), l1(kBlock), r1(kBlock);
     float* out[4] = {l0.data(), r0.data(), l1.data(), r1.data()};
     const int blocks = static_cast<int>(note.size()) / kBlock;
+    e.watchBus(1);                                                // the mic's meter on an output's page too
+    PlayState atStop = PlayState::Stopped, afterStop = PlayState::Playing;
     {
         AllocGuard guard;
         for (int i = 0; i < blocks; ++i) {
             if (i == 10) e.setSongTunes(a, editedTunes);          // the playing song's, edited
             if (i == 20) e.setSongTunes(b, bTunes);               // the cued song's
             if (i == 60) e.setLiveMics(second);                   // the rig's mics rebuilt
-            if (i == 150) e.stop();
+            if (i == 100) e.stop();                               // in b (a ends near block 70, b near 117): the stop fade
             const float* in[1] = {note.data() + static_cast<std::ptrdiff_t>(i) * kBlock};
             e.process(in, 1, out, 4, kBlock);
+            if (i == 99) atStop = e.status().state;
+            if (i == 100) afterStop = e.status().state;
         }
     }
     CHECK(allocationCount() == 0);
     CHECK(deallocationCount() == 0);
+    CHECK(atStop == PlayState::Playing);                          // still playing when stopped
+    CHECK(afterStop == PlayState::Stopping);                      // the fade ran under the guard
     CHECK(e.status().state == PlayState::Stopped);
     CHECK_FALSE(watchFirst.expired());   // not freed on the audio thread
     e.collectGarbage();
