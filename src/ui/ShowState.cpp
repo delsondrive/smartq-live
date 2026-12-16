@@ -513,6 +513,9 @@ ShowState makeShowState(const app::Session& session) {
         }
     }
 
+    for (const auto& mic : session.mics())                       // the mics whose autotune is off tonight (never in Edit mode)
+        if (mic.tuneOffTonight) st.tuneOff.add(mic.name + ": autotune off tonight");
+
     // The hints, with the band's keys: an action with no key has no hint, and with no key to hold, Esc twice stops. The
     // section hints are only for a song with sections, while it plays (and, between songs, the number keys).
     const auto stop = keys.holdKey.isNotEmpty() ? KeyHint{"hold", {keys.holdKey}, "stop"} : KeyHint{{}, {"Esc", "Esc"}, "stop"};

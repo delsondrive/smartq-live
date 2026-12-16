@@ -52,6 +52,10 @@ struct TopBarState {
 TopBarState makeTopBarState(const app::Session&, const app::AudioHost*, const app::ShowController*, Page,
                             bool keyboardElsewhere = false, const app::RemoteStatus& remote = {});
 
+// Show mode's load meter as a pill (docs/mockups/live-mics.html .load): "Audio load 34 % · 0 dropouts" (": 1 dropout"; the
+// dropouts left out when the driver can't tell, -1). Ok to 60 %, Warning above it, Bad above 80 %; shown in Edit mode too.
+TopBarState::Pill loadPill(double load, int dropouts);
+
 // The words on the tabs, "Setlists", "Song editor", "Outputs", "Setup".
 juce::String pageName(Page);
 

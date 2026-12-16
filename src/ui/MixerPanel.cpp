@@ -139,6 +139,7 @@ void MixerPanel::wire(ChannelStrip& strip, int index) {
     };
     strip.onTuneOpen = [this, index] { openTune(index); };
     strip.onTuneSwitch = [this, index](bool on) { switchTune(index, on); };
+    strip.onTuneOffToggle = [this, index](bool off) { tuneOffTonight(index, off); };
     strip.onEffectOpen = [this, index](int effect) { openEffects(index, effect); };
     strip.onEffectSwitch = [this, index](int effect, bool on) { switchEffect(index, effect, on); };
     strip.onEffectMove = [this, index](int from, int to) { moveEffect(index, from, to); };
@@ -163,6 +164,15 @@ void MixerPanel::switchTune(int stripIndex, bool on) {
     if (strip == nullptr || !strip->mic || !strip->tune || !editMode()) return;   // Edit mode only, like its page
     const auto roleId = strip->target.roleId;                     // a copy: the session's change makes the state again
     session_.switchAutotune(songId_, roleId, on);
+    refresh(true);
+}
+
+// Show mode's Tune (the compact strip's): this mic's autotune off for tonight, or back. Never kept (Session::setTuneOffTonight).
+void MixerPanel::tuneOffTonight(int stripIndex, bool off) {
+    const auto* strip = stateOf(stripIndex);
+    if (strip == nullptr || !strip->mic || !strip->tune || editMode()) return;
+    const auto roleId = strip->target.roleId;                     // a copy: the session's change makes the state again
+    session_.setTuneOffTonight(roleId, off);
     refresh(true);
 }
 

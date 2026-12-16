@@ -71,7 +71,8 @@ public:
     double audioLoad() const;                                     // how busy the audio callback is, 0 to 1 (getCpuUsage)
     int dropouts() const;                                         // the driver's dropouts since resetDropouts (or the device
                                                                   // opening); -1 when it can't tell
-    void resetDropouts();
+    void resetDropouts();                                         // also on its own as a show starts (the session's change to Show mode)
+    std::function<int()> xrunCountForTest;                        // tests: the driver's dropout count, in place of the device's
 
     void setTestTone(int channel);                                // -1 = off; a 440 Hz sine at -20 dB on that channel (0-based),
                                                                   // at Engine::sampleRate()
@@ -159,6 +160,8 @@ private:
     std::vector<const float*> in_ptrs_;
     std::vector<float*> out_ptrs_;
     int xrun_base_ = 0;                                           // resetDropouts's
+    int xrunCount() const;                                        // the driver's count (the test seam first); -1 can't tell, 0 no device
+    bool was_show_ = false;                                       // the mode the last session change saw
 
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);       // what posted calls check, so none runs after this has gone
 };

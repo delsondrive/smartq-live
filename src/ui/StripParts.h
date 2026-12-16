@@ -59,6 +59,8 @@ void paintNameLabel(juce::Graphics&, juce::Rectangle<float>, const juce::String&
 // A mic strip's Autotune button in the pan's place (.tune, 96 x 18): a violet edge, the power dot (mint on, dim off), "Autotune"
 // and the key's short form at the right; hot: a violet ring and glow (the selected strip's). !has: the dashed "+ Autotune".
 void paintTuneButton(juce::Graphics&, juce::Rectangle<float>, bool has, bool on, const juce::String& key, bool hot);
+// The compact strip's Tune (.tb, Show mode): "TUNE" on a mint tint, "TUNE OFF" in caution amber once it is off tonight.
+void paintShowTuneButton(juce::Graphics&, juce::Rectangle<float>, bool off);
 // The input level line (.inm) in a mic's name label, in the footer's place: "in", a 44 x 4 bar filled to `fraction` (mint,
 // caution above -6 dB, danger from 0), and the level's words ("−14").
 void paintInputLine(juce::Graphics&, juce::Rectangle<float> line, float levelDb, const juce::String& text, float fraction);

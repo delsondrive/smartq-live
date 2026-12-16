@@ -204,7 +204,7 @@ void addSongStrips(MixerState& state, const app::Session& session, const juce::S
         strip.meter = {Meter::Kind::Mic, static_cast<int>(i), -1};
         strip.inputMeter = Meter{Meter::Kind::MicInput, static_cast<int>(i), -1};
         if (const auto tune = session.autotune(songId, mic.roleId))
-            strip.tune = Strip::Tune{true, tune->on, keyShortForm(*tune)};
+            strip.tune = Strip::Tune{true, tune->on, keyShortForm(*tune), show && mic.tuneOffTonight};
         if (!show) {                                              // the rig's chain, "RIG EFFECTS": Edit mode only
             strip.effectsTarget = {{}, {}, session.rigId(), {}, mic.roleId};
             strip.effects = slotsOf(session, strip.effectsTarget);

@@ -89,6 +89,7 @@ struct ShowState {
     std::vector<After> after;                                      // between songs only; Played is NowPlaying::lastPlayedIndex
                                                                    // (none before the first song ends or is stopped)
     std::vector<KeyHint> hints;                                    // the key hints along the bottom, with the band's keys
+    juce::StringArray tuneOff;                                     // the stage view's amber line: "<mic>: autotune off tonight" for each mic that has it off (Show mode)
     juce::String setlistName;                                      // the stage view, once the last song has ended
     // The sections of the song the views show (the one playing, else the next): one tile per step of its arrangement, as
     // Session::arrangement() has them, coloured by theme::sectionColour. None for a song with a single step (it shows what

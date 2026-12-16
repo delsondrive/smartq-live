@@ -172,6 +172,18 @@ void paintButton(juce::Graphics& g, juce::Rectangle<float> r, const juce::String
     g.drawText(letter, r, juce::Justification::centred, false);
 }
 
+void paintShowTuneButton(juce::Graphics& g, juce::Rectangle<float> r, bool off) {
+    constexpr float radius = 5.0f;
+    const auto ink = off ? theme::caution : theme::mint;          // .tb and .tb.offt
+    g.setColour(ink.withAlpha(off ? 0.16f : 0.14f));
+    g.fillRoundedRectangle(r, radius);
+    g.setColour(off ? ink : ink.withAlpha(0.6f));
+    g.drawRoundedRectangle(r.reduced(0.5f), radius, 1.0f);
+    g.setFont(heavy(theme::sizeCaption));
+    g.setColour(ink);
+    g.drawText(off ? "TUNE OFF" : "TUNE", r, juce::Justification::centred, false);
+}
+
 void paintNumberBox(juce::Graphics& g, juce::Rectangle<float> r, const juce::String& text, juce::Colour ink, bool alarm) {
     constexpr float radius = 4.0f;
     if (alarm) {

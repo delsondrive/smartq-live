@@ -100,6 +100,14 @@ bool TopBarState::operator==(const TopBarState& o) const {
            && canUndo == o.canUndo && undoTip == o.undoTip && holdProgress == o.holdProgress;
 }
 
+TopBarState::Pill loadPill(double load, int dropouts) {
+    const int percent = juce::roundToInt(100.0 * load);
+    auto text = "Audio load " + juce::String(percent) + " %";
+    if (dropouts >= 0) text << kDot << dropouts << (dropouts == 1 ? " dropout" : " dropouts");
+    const auto level = load > 0.8 ? StatusPill::Level::Bad : load > 0.6 ? StatusPill::Level::Warning : StatusPill::Level::Ok;
+    return {text, level, true};
+}
+
 juce::String pageName(Page page) { return tabNames()[static_cast<int>(page)]; }
 
 TopBarState makeTopBarState(const app::Session& session, const app::AudioHost* host, const app::ShowController* controller,
@@ -137,6 +145,14 @@ TopBarState makeTopBarState(const app::Session& session, const app::AudioHost* h
     if (host != nullptr && host->isLost()) t.pills.push_back({"Audio lost", Level::Bad});
     else if (host != nullptr && host->isOpen()) t.pills.push_back({"Audio", Level::Ok});
     else t.pills.push_back({"No audio", Level::Bad});
+    // A rig with mics: how busy the audio is, and the dropouts since the show started; and in Show mode each mic whose autotune
+    // is off tonight (amber, a stage must see it).
+    if (const auto mics = session.mics(); !mics.empty()) {
+        t.pills.push_back(loadPill(session.audioLoad(), session.dropouts()));
+        if (t.mode == Mode::Show)
+            for (const auto& mic : mics)
+                if (mic.tuneOffTonight) t.pills.push_back({mic.name + ": autotune off tonight", Level::Warning});
+    }
     // MIDI: how many devices are connected, which is missing, or that none has a port here; nothing without devices or
     // ports (tests, screenshots).
     if (const auto* ports = session.midi(); ports != nullptr && !session.model().band().midiDevices.empty()) {

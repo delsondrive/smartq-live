@@ -176,6 +176,7 @@ StageView::Shape StageView::shapeOf(const ShowState& st) const {
     shape.endOfSet = st.endOfSet;
     shape.noSongs = st.cards.empty();
     if (!st.interrupted) shape.hints = st.hints;                 // cut off: the shell's box over the bottom says the keys
+    shape.tuneOff = st.tuneOff;
     return shape;
 }
 
@@ -354,6 +355,8 @@ void StageView::layout() {
     }
     const float hintsHeight = hintLines_.empty() ? 0.0f : hintLines_.size() * kHintLine + (hintLines_.size() - 1) * kHintGap;
     hintsBox_ = {left, height - kPadY - hintsHeight, inner, hintsHeight};
+    // "Lead vox: autotune off tonight", in amber, one line just above the hints (the mics joined, cut with "…" when too long).
+    tuneBox_ = shape_.tuneOff.isEmpty() ? juce::Rectangle<float>() : juce::Rectangle<float>(left, hintsBox_.getY() - (hintsHeight > 0.0f ? kHintGap : 0.0f) - kHintLine, inner, kHintLine);
 }
 
 // 72 px if it fits; else as much smaller as it needs, down to 44 px; then shortened with "…".
@@ -377,6 +380,7 @@ void StageView::paint(juce::Graphics& g) {
     case Screen::Ended: paintEnded(g); break;
     }
     paintHints(g);
+    if (g.getClipBounds().toFloat().intersects(tuneBox_)) drawFitted(g, shape_.tuneOff.joinIntoString("   "), detailFont(), theme::caution, tuneBox_);
 }
 
 // The label, the title and the figures.

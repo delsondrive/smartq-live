@@ -86,6 +86,7 @@ private:
         std::size_t tiles = 0;                                    // the section tiles: none, one row or two
         bool endOfSet = false, noSongs = false;
         std::vector<KeyHint> hints;
+        juce::StringArray tuneOff;                                // the amber line above the hints
         bool operator==(const Shape&) const = default;
     };
     // A big figure on the right: "33" with ".1" after it in dim, and "BAR" under it.
@@ -131,7 +132,7 @@ private:
     float scale_ = 1.0f;
     juce::Rectangle<float> labelBox_, titleBox_, figuresBox_;
     std::vector<juce::Rectangle<float>> figureColumns_;
-    juce::Rectangle<float> lights_, ring_, bar_, barRow_, line_, tiles_, next_, cta_, after_, sentence_, hintsBox_;
+    juce::Rectangle<float> lights_, ring_, bar_, barRow_, line_, tiles_, next_, cta_, after_, sentence_, hintsBox_, tuneBox_;
     sectionTiles::Layout tileLayout_;                             // in tiles_, from its top left
     std::vector<std::vector<int>> hintLines_;
     juce::String title_;

@@ -143,6 +143,7 @@ private:
     void switchEffect(int stripIndex, int effectIndex, bool on);
     void openTune(int stripIndex);
     void switchTune(int stripIndex, bool on);
+    void tuneOffTonight(int stripIndex, bool off);
     void moveEffect(int stripIndex, int from, int to);
     bool pinned(int stripIndex) const;                            // the output strip, held at the right
     void resetPeaksIfASongStarted();

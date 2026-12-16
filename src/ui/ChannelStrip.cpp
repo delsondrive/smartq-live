@@ -34,6 +34,7 @@ constexpr float kFallDb = 1.5f;
 constexpr double kHoldMs = 1500.0, kClipMs = 2000.0;
 constexpr int kFlashMs = 330, kWordsRoom = 10, kMinWordsWidth = 24;
 constexpr int kSlotDragThreshold = 4, kDotRoom = 3;              // a click that wobbles is still a click; the dot's margin
+constexpr int kCompactTuneWidth = 84;
 constexpr int kTuneWidth = 96, kTuneDotRoom = 20;                // the Tune button (.tune), and the dot's end of it
 constexpr int kNameInsetX = 6, kNameInsetTop = 5, kNameLineHeight = 18, kInputLineHeight = 15;   // paintNameLabel's lines
 
@@ -298,6 +299,16 @@ juce::String ChannelStrip::tuneText() const {
 
 juce::String ChannelStrip::tuneKeyText() const { return showsTune() && strip_.tune ? strip_.tune->key : juce::String(); }
 
+juce::Rectangle<int> ChannelStrip::compactTuneArea() const {
+    if (!showsCompactTune()) return {};
+    return {panRow_.getCentreX() - kCompactTuneWidth / 2, panRow_.getY(), kCompactTuneWidth, kPanHeight};
+}
+
+juce::String ChannelStrip::compactTuneText() const {
+    if (!showsCompactTune()) return {};
+    return strip_.tune->offTonight ? juce::String("TUNE OFF") : juce::String("TUNE");
+}
+
 juce::String ChannelStrip::rackLabel() const { return strip_.mic ? "RIG EFFECTS" : "EFFECTS"; }
 
 juce::String ChannelStrip::inputText() const {
@@ -493,6 +504,8 @@ void ChannelStrip::paint(juce::Graphics& g) {
         parts::paintTuneButton(g, tuneArea().toFloat(), has, has && strip_.tune->on, tuneKeyText(), selected_);
     }
 
+    if (showsCompactTune()) parts::paintShowTuneButton(g, compactTuneArea().toFloat(), strip_.tune->offTonight);
+
     if (strip_.canMute) {
         const auto look = strip_.muted ? parts::ButtonLook::On : strip_.silencedBySolo ? parts::ButtonLook::Hollow : parts::ButtonLook::Off;
         parts::paintButton(g, muteArea().toFloat(), "M", look, theme::danger);
@@ -549,6 +562,8 @@ void ChannelStrip::mouseDown(const juce::MouseEvent& e) {
         } else if (onTuneOpen) {
             onTuneOpen();
         }
+    } else if (compactTuneArea().contains(at)) {
+        if (onTuneOffToggle) onTuneOffToggle(!strip_.tune->offTonight);
     } else if (linkArea().contains(at)) {
         if (onLink) onLink(!strip_.linked);
     } else if (muteArea().contains(at)) {

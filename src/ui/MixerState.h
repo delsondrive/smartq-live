@@ -65,6 +65,7 @@ struct MixerState {
         struct Tune {
             bool has = false, on = false;
             juce::String key;
+            bool offTonight = false;                              // Show mode: this mic's autotune is off tonight (the compact Tune reads "TUNE OFF")
             bool operator==(const Tune&) const = default;
         };
         std::optional<Tune> tune;

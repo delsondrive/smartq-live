@@ -198,13 +198,18 @@ bool AudioHost::inputsAvailable() const { return isOpen() && manager_.getCurrent
 
 double AudioHost::audioLoad() const { return isOpen() ? std::clamp(manager_.getCpuUsage(), 0.0, 1.0) : 0.0; }
 
+int AudioHost::xrunCount() const {
+    if (xrunCountForTest) return xrunCountForTest();
+    return isOpen() ? manager_.getCurrentAudioDevice()->getXRunCount() : 0;
+}
+
 int AudioHost::dropouts() const {
-    if (!isOpen()) return 0;
-    const int count = manager_.getCurrentAudioDevice()->getXRunCount();
+    if (!xrunCountForTest && !isOpen()) return 0;
+    const int count = xrunCount();
     return count < 0 ? -1 : std::max(0, count - xrun_base_);
 }
 
-void AudioHost::resetDropouts() { xrun_base_ = isOpen() ? std::max(0, manager_.getCurrentAudioDevice()->getXRunCount()) : 0; }
+void AudioHost::resetDropouts() { xrun_base_ = std::max(0, xrunCount()); }
 
 // ---- Following the rig's mic inputs ------------------------------------------------------------------------------------
 
@@ -213,7 +218,12 @@ void AudioHost::deviceOpened(const DeviceChoice& choice) {
     running_ = true;
 }
 
-void AudioHost::changeListenerCallback(juce::ChangeBroadcaster*) { followRigInputs(); }
+void AudioHost::changeListenerCallback(juce::ChangeBroadcaster*) {
+    const bool show = session_.mode() == Mode::Show;
+    if (show && !was_show_) resetDropouts();                      // dropouts are counted since the show started
+    was_show_ = show;
+    followRigInputs();
+}
 
 void AudioHost::followRigInputs() {
     if (!last_choice_.has_value() || session_.mode() == Mode::Show) return;   // a show never reopens its device
