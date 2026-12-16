@@ -24,9 +24,9 @@ struct MixerState {
     // an output with no bus, a role the mix doesn't know).
     // Bus: what an output's bus sends to the interface, after the output's own effects (the output strip's).
     struct Meter {
-        enum class Kind { None, Part, Click, Cues, RoleOnBus, Bus };
+        enum class Kind { None, Part, Click, Cues, RoleOnBus, Bus, MicInput, Mic };
         Kind kind = Kind::None;
-        int index = -1, bus = -1;                                 // the part or role index; the bus for RoleOnBus and Bus
+        int index = -1, bus = -1;                                 // the part or role index; the bus for RoleOnBus and Bus; a mic's place in the rig's inputs for MicInput (what came in, before its gain) and Mic (its voice, after its chain and autotune)
         bool operator==(const Meter&) const = default;
     };
 
@@ -58,6 +58,17 @@ struct MixerState {
         // no box (Click and Cues, the roles on an output view, everything in Show mode).
         std::optional<std::vector<EffectSlot>> effects;
         app::EffectsTarget effectsTarget;                         // where the box's chain is
+        // A rig mic's strip (Song editor's mixer; the live-mics mockup's #strips): no pan and no S, the box is the rig's
+        // ("RIG EFFECTS"), this song's Autotune stands where the pan would, and the input level shows under the name.
+        // tune: nullopt = no autotune in this song ("+ Autotune"); key "Em", "C", "F#", "Chr", "Cust".
+        bool mic = false;
+        struct Tune {
+            bool has = false, on = false;
+            juce::String key;
+            bool operator==(const Tune&) const = default;
+        };
+        std::optional<Tune> tune;
+        std::optional<Meter> inputMeter;                          // what comes in on the mic's input, before anything
         bool operator==(const Strip&) const = default;
     };
     std::vector<Strip> strips;

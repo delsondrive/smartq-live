@@ -34,6 +34,8 @@ constexpr float kFallDb = 1.5f;
 constexpr double kHoldMs = 1500.0, kClipMs = 2000.0;
 constexpr int kFlashMs = 330, kWordsRoom = 10, kMinWordsWidth = 24;
 constexpr int kSlotDragThreshold = 4, kDotRoom = 3;              // a click that wobbles is still a click; the dot's margin
+constexpr int kTuneWidth = 96, kTuneDotRoom = 20;                // the Tune button (.tune), and the dot's end of it
+constexpr int kNameInsetX = 6, kNameInsetTop = 5, kNameLineHeight = 18, kInputLineHeight = 15;   // paintNameLabel's lines
 
 // The travel's three stretches: (fraction at the start, dB at the start), up to the next.
 constexpr float kKneeLowFraction = 0.15f, kKneeLowDb = -30.0f, kKneeHighFraction = 0.75f, kKneeHighDb = 0.0f;
@@ -135,7 +137,11 @@ void ChannelStrip::setMeter(app::MeterReader::Peak now, double nowMs) {
 }
 
 void ChannelStrip::clearMeter() {
-    if (level_[0] == kMinDb && level_[1] == kMinDb && hold_[0] == kMinDb && hold_[1] == kMinDb && !clipLit_) return;
+    if (level_[0] == kMinDb && level_[1] == kMinDb && hold_[0] == kMinDb && hold_[1] == kMinDb && !clipLit_ && inputDb_ == kMinDb) return;
+    if (inputDb_ != kMinDb) {
+        inputDb_ = kMinDb;
+        repaint(inputLineArea());
+    }
     level_[0] = level_[1] = hold_[0] = hold_[1] = kMinDb;
     holdUntil_[0] = holdUntil_[1] = 0.0;
     clipUntil_ = -1.0;
@@ -273,6 +279,48 @@ juce::Rectangle<float> ChannelStrip::capBounds() const {
     return juce::Rectangle<float>(static_cast<float>(zone_.getX() + kCapX), yForDb(currentDb()) - 0.5f * kCapHeight, kCapWidth, kCapHeight);
 }
 
+// ---- A mic's strip --------------------------------------------------------------------------------------------------
+
+juce::Rectangle<int> ChannelStrip::tuneArea() const {
+    if (!showsTune()) return {};
+    return {panRow_.getCentreX() - kTuneWidth / 2, panRow_.getY(), kTuneWidth, kPanHeight};
+}
+
+juce::Rectangle<int> ChannelStrip::tuneDotArea() const {
+    const auto area = tuneArea();
+    return area.isEmpty() || !strip_.tune ? juce::Rectangle<int>() : area.withWidth(kTuneDotRoom);
+}
+
+juce::String ChannelStrip::tuneText() const {
+    if (!showsTune()) return {};
+    return strip_.tune && strip_.tune->has ? juce::String("Autotune") : juce::String("+ Autotune");
+}
+
+juce::String ChannelStrip::tuneKeyText() const { return showsTune() && strip_.tune ? strip_.tune->key : juce::String(); }
+
+juce::String ChannelStrip::rackLabel() const { return strip_.mic ? "RIG EFFECTS" : "EFFECTS"; }
+
+juce::String ChannelStrip::inputText() const {
+    return inputDb_ <= kMinDb ? kMinusInfinity : parts::withTrueMinus(juce::String(juce::roundToInt(inputDb_)));
+}
+
+juce::Rectangle<int> ChannelStrip::inputLineArea() const {
+    if (!showsInput() || name_.isEmpty()) return {};
+    return {name_.getX() + kNameInsetX, name_.getY() + kNameInsetTop + kNameLineHeight, std::max(0, name_.getWidth() - 2 * kNameInsetX), kInputLineHeight};
+}
+
+void ChannelStrip::setInputMeter(app::MeterReader::Peak now) { setInputMeter(now, juce::Time::getMillisecondCounterHiRes()); }
+
+void ChannelStrip::setInputMeter(app::MeterReader::Peak now, double) {
+    if (!showsInput()) return;
+    const float peak = std::max(now.left, now.right);
+    const float db = peak > 0.0f ? std::max(kMinDb, model::gainToDb(peak)) : kMinDb;
+    const float level = std::max(db, std::max(kMinDb, inputDb_ - kFallDb));
+    if (level == inputDb_) return;
+    inputDb_ = level;
+    repaint(inputLineArea());
+}
+
 // ---- The Effects box -------------------------------------------------------------------------------------------------
 
 std::vector<stripeffects::Row> ChannelStrip::slotRows() const {
@@ -396,10 +444,10 @@ void ChannelStrip::paintBox(juce::Graphics& g) {
     using Kind = stripeffects::Row::Kind;
     const auto& effects = *strip_.effects;
     if (rows_ == 0) {
-        stripeffects::paintSlim(g, box_.toFloat(), effects);
+        stripeffects::paintSlim(g, box_.toFloat(), effects, rackLabel());
         return;
     }
-    stripeffects::paintFrame(g, box_.toFloat(), effectCount());
+    stripeffects::paintFrame(g, box_.toFloat(), effectCount(), rackLabel());
     const auto rows = slotRows();
     for (int row = 0; row < static_cast<int>(rows.size()); ++row) {
         const auto& r = rows[static_cast<std::size_t>(row)];
@@ -440,6 +488,11 @@ void ChannelStrip::paint(juce::Graphics& g) {
         if (flash_ == Field::Pan) parts::paintNumberBox(g, panArea().toFloat(), panText(), theme::text, true);   // couldn't be read
     }
 
+    if (showsTune()) {
+        const bool has = strip_.tune.has_value() && strip_.tune->has;
+        parts::paintTuneButton(g, tuneArea().toFloat(), has, has && strip_.tune->on, tuneKeyText(), selected_);
+    }
+
     if (strip_.canMute) {
         const auto look = strip_.muted ? parts::ButtonLook::On : strip_.silencedBySolo ? parts::ButtonLook::Hollow : parts::ButtonLook::Off;
         parts::paintButton(g, muteArea().toFloat(), "M", look, theme::danger);
@@ -468,9 +521,14 @@ void ChannelStrip::paint(juce::Graphics& g) {
         if (dimmed) g.endTransparencyLayer();
     }
 
-    const bool footer = size_ == Size::Full || strip_.footerIsWarning;
+    const bool inputLine = showsInput() && !strip_.footerIsWarning;   // a mic's level, in the footer's place
+    const bool footer = !inputLine && (size_ == Size::Full || strip_.footerIsWarning);
     parts::paintNameLabel(g, name_.toFloat(), strip_.name, strip_.colour, strip_.inEarsOnly, footer ? strip_.footer : juce::String(),
                           strip_.footerIsWarning, selected_);
+    if (inputLine) {
+        const float fraction = inputDb_ > kMinDb ? fractionForDb(inputDb_) : 0.0f;
+        parts::paintInputLine(g, inputLineArea().toFloat(), inputDb_, inputText(), fraction);
+    }
 }
 
 // ---- The mouse -------------------------------------------------------------------------------------------------------
@@ -485,6 +543,12 @@ void ChannelStrip::mouseDown(const juce::MouseEvent& e) {
     const auto at = e.getPosition();
     if (box_.contains(at)) {
         pressedInBox(at);
+    } else if (tuneArea().contains(at)) {
+        if (tuneDotArea().contains(at)) {
+            if (onTuneSwitch) onTuneSwitch(!strip_.tune->on);
+        } else if (onTuneOpen) {
+            onTuneOpen();
+        }
     } else if (linkArea().contains(at)) {
         if (onLink) onLink(!strip_.linked);
     } else if (muteArea().contains(at)) {

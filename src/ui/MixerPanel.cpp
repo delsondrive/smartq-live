@@ -120,6 +120,8 @@ void MixerPanel::toggleMute(int stripIndex) {
     const auto strip = *found;
     if (strip.target.kind == LevelTarget::Kind::Part)
         session_.setMute(strip.target.songId, strip.target.partId, !strip.muted);
+    else if (strip.target.kind == LevelTarget::Kind::Mic)
+        session_.setMute(strip.target, !strip.muted);
     else if (strip.target.kind == LevelTarget::Kind::Mix)
         session_.setLevel(strip.target, strip.muted ? std::optional<float>(0.0f) : std::nullopt, juce::Uuid().toString());
     refresh(true);
@@ -135,6 +137,8 @@ void MixerPanel::wire(ChannelStrip& strip, int index) {
     strip.onTypeRequest = [this, index](ChannelStrip::Field field) {
         if (editMode() && selected_ == index) startTyping(index, field);
     };
+    strip.onTuneOpen = [this, index] { openTune(index); };
+    strip.onTuneSwitch = [this, index](bool on) { switchTune(index, on); };
     strip.onEffectOpen = [this, index](int effect) { openEffects(index, effect); };
     strip.onEffectSwitch = [this, index](int effect, bool on) { switchEffect(index, effect, on); };
     strip.onEffectMove = [this, index](int from, int to) { moveEffect(index, from, to); };
@@ -146,6 +150,20 @@ void MixerPanel::openEffects(int stripIndex, int effectIndex) {
     if (strip == nullptr || !strip->effects || !editMode() || !onOpenEffects) return;
     const auto target = strip->effectsTarget;
     onOpenEffects(target, juce::isPositiveAndBelow(effectIndex, static_cast<int>(strip->effects->size())) ? effectIndex : -1);
+}
+
+void MixerPanel::openTune(int stripIndex) {
+    const auto* strip = stateOf(stripIndex);
+    if (strip == nullptr || !strip->mic || !editMode() || !onOpenTune) return;
+    onOpenTune(songId_, strip->target.roleId);
+}
+
+void MixerPanel::switchTune(int stripIndex, bool on) {
+    const auto* strip = stateOf(stripIndex);
+    if (strip == nullptr || !strip->mic || !strip->tune) return;
+    const auto roleId = strip->target.roleId;                     // a copy: the session's change makes the state again
+    session_.switchAutotune(songId_, roleId, on);
+    refresh(true);
 }
 
 void MixerPanel::switchEffect(int stripIndex, int effectIndex, bool on) {
@@ -243,6 +261,8 @@ app::MeterReader::Peak MixerPanel::read(const MixerState::Meter& meter) {
     case Kind::Cues: return meters_.cues();
     case Kind::RoleOnBus: return meters_.roleOnBus(meter.index, meter.bus);
     case Kind::Bus: return meters_.bus(meter.bus);
+    case Kind::MicInput: return meters_.micInput(meter.index);
+    case Kind::Mic: return meters_.mic(meter.index);
     case Kind::None: break;
     }
     return {};
@@ -262,11 +282,15 @@ void MixerPanel::tickMeters(double nowMs) {
         if (!fresh_) refresh();                                   // the meters as the view shows them now
         for (std::size_t i = 0; i < strips_.size() && i < shown_.size(); ++i) {
             read(shown_[i].meter);
+            if (shown_[i].inputMeter) read(*shown_[i].inputMeter);
             strips_[i]->clearMeter();
         }
     }
     resetPeaksIfASongStarted();
-    for (std::size_t i = 0; i < strips_.size() && i < shown_.size(); ++i) strips_[i]->setMeter(read(shown_[i].meter), nowMs);
+    for (std::size_t i = 0; i < strips_.size() && i < shown_.size(); ++i) {
+        strips_[i]->setMeter(read(shown_[i].meter), nowMs);
+        if (shown_[i].inputMeter) strips_[i]->setInputMeter(read(*shown_[i].inputMeter), nowMs);
+    }
 }
 
 void MixerPanel::refresh(bool force) {
@@ -290,7 +314,7 @@ void MixerPanel::refresh(bool force) {
                                           });
     // Meters it didn't read until now (another view, a song starting): what the reader holds for them is old.
     const bool newMeters = !sameStrips || !std::equal(nextShown.begin(), nextShown.end(), shown_.begin(),
-                                                      [](const MixerState::Strip& a, const MixerState::Strip& b) { return a.meter == b.meter; });
+                                                      [](const MixerState::Strip& a, const MixerState::Strip& b) { return a.meter == b.meter && a.inputMeter == b.inputMeter; });
     if (newMeters) stale_ = true;
     // What is being typed on a strip that goes (another output or song chosen, a part added) is closed with the strips as
     // they were, and set once the new ones are made.

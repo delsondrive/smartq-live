@@ -66,7 +66,7 @@ juce::String reductionText(float reductionDb) {
     return juce::String::fromUTF8("\xe2\x88\x92") + juce::String(whole);
 }
 
-void paintFrame(juce::Graphics& g, juce::Rectangle<float> box, int count) {
+void paintFrame(juce::Graphics& g, juce::Rectangle<float> box, int count, const juce::String& label) {
     g.setColour(kRack);
     g.fillRoundedRectangle(box, kRackRadius);
     g.setColour(juce::Colours::black.withAlpha(0.6f));                // inset 0 1px 2px rgba(0,0,0,.8)
@@ -81,7 +81,7 @@ void paintFrame(juce::Graphics& g, juce::Rectangle<float> box, int count) {
                           .withHeight(static_cast<float>(kLabelHeight - 1));
     g.setFont(labelFont());
     g.setColour(theme::dim);
-    g.drawText("EFFECTS", line, juce::Justification::centredLeft, false);
+    g.drawText(label, line, juce::Justification::centredLeft, false);
     if (count > 0) {
         g.setColour(theme::mint);
         g.drawText(juce::String(count), line, juce::Justification::centredRight, false);
@@ -155,13 +155,13 @@ void paintMoreSlot(juce::Graphics& g, juce::Rectangle<float> slot, int more) {
     g.drawText("+" + juce::String(more) + " more", slot, juce::Justification::centred, false);
 }
 
-void paintSlim(juce::Graphics& g, juce::Rectangle<float> box, const std::vector<MixerState::EffectSlot>& effects) {
-    paintFrame(g, box, 0);
+void paintSlim(juce::Graphics& g, juce::Rectangle<float> box, const std::vector<MixerState::EffectSlot>& effects, const juce::String& label) {
+    paintFrame(g, box, 0, label);
     auto inner = box.reduced(static_cast<float>(kBorder + kPad + 2), 0.0f);
     g.setFont(labelFont());
     g.setColour(theme::dim);
-    const float labelWidth = widthOf(labelFont(), "EFFECTS") + 1.0f;
-    g.drawText("EFFECTS", inner.removeFromLeft(labelWidth), juce::Justification::centredLeft, false);
+    const float labelWidth = widthOf(labelFont(), label) + 1.0f;
+    g.drawText(label, inner.removeFromLeft(labelWidth), juce::Justification::centredLeft, false);
     // On the right: the count in mint (or a dim "+"), and a short bar per effect before it.
     const auto count = effects.empty() ? juce::String("+") : juce::String(static_cast<int>(effects.size()));
     const auto countFont = effects.empty() ? theme::font(theme::sizeCaption) : labelFont();

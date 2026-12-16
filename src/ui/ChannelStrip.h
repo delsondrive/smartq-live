@@ -125,6 +125,25 @@ public:
     juce::String slotText(int row) const;
     juce::String reductionText(int effectIndex) const;
 
+    // A rig mic's strip (MixerState::Strip::mic; Full size only, the compact Tune is the main view's own): in the pan's place
+    // the Tune button (docs/mockups/live-mics.html .tune, 96 x 18: a violet edge, the power dot, "Autotune", the key's short
+    // form; "+ Autotune" dashed when this song has none). A press on the dot is onTuneSwitch(!on) at once; a press anywhere
+    // else on the button, or on the dashed one, is onTuneOpen() (the autotune page). Its Effects box is labelled "RIG
+    // EFFECTS". Under the name, where the footer is, the input line: "in", a bar and the level coming in (setInputMeter; the
+    // bar jumps up and falls 1.5 dB a frame, as the others); a warning footer ("+2 dB tonight") takes its place while there is one.
+    juce::Rectangle<int> tuneArea() const;                        // empty on any other strip
+    juce::Rectangle<int> tuneDotArea() const;                     // the power dot's end of it
+    juce::String tuneText() const;                                // "Autotune", "+ Autotune"; "" with no button
+    juce::String tuneKeyText() const;                             // "Em"; "" with none
+    juce::String rackLabel() const;                               // "RIG EFFECTS" on a mic, else "EFFECTS"
+    void setInputMeter(app::MeterReader::Peak now);
+    void setInputMeter(app::MeterReader::Peak now, double nowMs);
+    float inputDb() const { return inputDb_; }                    // -60: nothing
+    juce::String inputText() const;                               // "−14", "−∞"
+    juce::Rectangle<int> inputLineArea() const;                   // empty on a strip without one
+    std::function<void()> onTuneOpen;
+    std::function<void(bool on)> onTuneSwitch;
+
     void flash(Field);                                            // that box danger red once
     std::optional<Field> flashing() const { return flash_; }
 
@@ -169,6 +188,8 @@ private:
     void paintBox(juce::Graphics&);
     bool hasPanBar() const { return strip_.pan.has_value(); }
     bool showsLink() const { return hasPanBar() && strip_.linkable; }
+    bool showsInput() const { return strip_.mic && strip_.inputMeter.has_value() && size_ == Size::Full; }
+    bool showsTune() const { return strip_.mic && size_ == Size::Full; }
     bool showsSolo() const { return strip_.canSolo && size_ == Size::Full; }
     bool silent() const { return strip_.muted || strip_.silencedBySolo; }
     juce::Rectangle<int> faderArea() const;                       // what a fader drag starts on
@@ -186,6 +207,7 @@ private:
     bool slotLifted_ = false;
 
     float level_[2] = {kMinDb, kMinDb}, hold_[2] = {kMinDb, kMinDb};
+    float inputDb_ = kMinDb;                                      // the mic's input line
     double holdUntil_[2] = {0.0, 0.0}, clipUntil_ = -1.0;
     std::optional<float> peak_;
     bool clipLit_ = false;

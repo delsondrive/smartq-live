@@ -36,6 +36,8 @@ inline juce::Colour effectColour(const juce::String& kind) {
     return mid;
 }
 inline const juce::Colour outputColour{0xff8491ff};
+// Autotune (docs/mockups/live-mics.html, --m-tun): the Tune button's edge and the autotune page's accent.
+inline const juce::Colour tuneViolet{0xffb48cff};
 
 // A field under the mouse (Smart Q's), and the faint line between table rows (the mockup's td border).
 inline const juce::Colour fieldHover{0x20ffffff}, rowLine{0x0dffffff};

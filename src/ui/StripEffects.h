@@ -36,8 +36,8 @@ std::vector<Row> rowsFor(int effects, int rows);
 // "−3" (a whole number of dB, with a true minus) for an effect turning the audio down by at least half a dB; "" otherwise.
 juce::String reductionText(float reductionDb);
 
-// The box's frame and its label line ("EFFECTS", and the count in mint when there are any).
-void paintFrame(juce::Graphics&, juce::Rectangle<float> box, int count);
+// The box's frame and its label line ("EFFECTS", or "RIG EFFECTS" on a mic's, and the count in mint when there are any).
+void paintFrame(juce::Graphics&, juce::Rectangle<float> box, int count, const juce::String& label = "EFFECTS");
 // A filled slot (.slot): its kind's colour bar, the power dot (mint, glowing, on; grey off), the name (dim when off) and the
 // reduction on the right. hot: the selected strip's first slot, outlined in mint. lifted: being dragged, drawn faint.
 void paintSlot(juce::Graphics&, juce::Rectangle<float> slot, const MixerState::EffectSlot&, bool hot, bool lifted);
@@ -46,7 +46,7 @@ void paintEmptySlot(juce::Graphics&, juce::Rectangle<float> slot, bool first);
 // "+N more": the effects a short box doesn't show.
 void paintMoreSlot(juce::Graphics&, juce::Rectangle<float> slot, int more);
 // The slim line: the box's frame, "EFFECTS", a short bar in each effect's colour (faint when off), and the count, or "+".
-void paintSlim(juce::Graphics&, juce::Rectangle<float> box, const std::vector<MixerState::EffectSlot>&);
+void paintSlim(juce::Graphics&, juce::Rectangle<float> box, const std::vector<MixerState::EffectSlot>&, const juce::String& label = "EFFECTS");
 // Where a dragged slot would land: a mint line across the box at y.
 void paintInsertLine(juce::Graphics&, juce::Rectangle<float> box, float y);
 

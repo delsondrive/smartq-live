@@ -323,4 +323,83 @@ void paintNameLabel(juce::Graphics& g, juce::Rectangle<float> r, const juce::Str
     }
 }
 
+void paintTuneButton(juce::Graphics& g, juce::Rectangle<float> r, bool has, bool on, const juce::String& key, bool hot) {
+    constexpr float radius = 4.0f;
+    const auto words = theme::font(10.5f, true);
+    if (!has) {                                                   // .tune.add: dashed violet, "+ Autotune" centred
+        juce::Path outline, dashed;
+        outline.addRoundedRectangle(r.reduced(0.5f), radius);
+        const float dashes[] = {3.0f, 2.0f};
+        juce::PathStrokeType(1.0f).createDashedStroke(dashed, outline, dashes, 2);
+        g.setColour(theme::tuneViolet.withAlpha(hot ? 0.8f : 0.45f));
+        g.fillPath(dashed);
+        g.setFont(words);
+        g.setColour(theme::dim);
+        g.drawText("+ Autotune", r, juce::Justification::centred, false);
+        return;
+    }
+    if (hot) {                                                    // .tune.hot: a violet ring and glow
+        juce::Path shape;
+        shape.addRoundedRectangle(r, radius);
+        juce::DropShadow(theme::tuneViolet.withAlpha(0.3f), 12, {}).drawForPath(g, shape);
+    }
+    juce::ColourGradient fill(juce::Colour(0xff2b2236), 0.0f, r.getY(), juce::Colour(0xff1f1928), 0.0f, r.getBottom(), false);
+    g.setGradientFill(fill);
+    g.fillRoundedRectangle(r, radius);
+    {
+        const juce::Graphics::ScopedSaveState saved(g);
+        juce::Path shape;
+        shape.addRoundedRectangle(r, radius);
+        g.reduceClipRegion(shape);
+        g.setColour(theme::tuneViolet);                           // ::before: the 3 px edge
+        g.fillRect(r.withWidth(3.0f));
+    }
+    g.setColour(theme::tuneViolet.withAlpha(hot ? 0.7f : 0.5f));
+    g.drawRoundedRectangle(r.reduced(0.5f), radius, 1.0f);
+
+    // .pw: a 7 px dot, 2 px past the padding (1 border + 6), mint and glowing while on.
+    const auto dot = juce::Rectangle<float>(7.0f, 7.0f).withCentre({r.getX() + 12.5f, r.getCentreY()});
+    if (on) {
+        juce::Path glow;
+        glow.addEllipse(dot);
+        juce::DropShadow(theme::mint, 5, {}).drawForPath(g, glow);
+    }
+    g.setColour(on ? theme::mint : theme::dim.withAlpha(0.6f));
+    g.fillEllipse(dot);
+
+    const float left = dot.getRight() + 5.0f;
+    g.setFont(words);
+    g.setColour(theme::text);
+    g.drawText("Autotune", juce::Rectangle<float>(left, r.getY(), widthOf(words, "Autotune") + 1.0f, r.getHeight()),
+               juce::Justification::centredLeft, false);
+    const auto keyFont = theme::font(10.0f, true);
+    g.setFont(keyFont);
+    g.setColour(theme::mid);
+    g.drawText(key, r.withTrimmedRight(7.0f).withTrimmedLeft(left), juce::Justification::centredRight, false);
+}
+
+void paintInputLine(juce::Graphics& g, juce::Rectangle<float> line, float levelDb, const juce::String& text, float fraction) {
+    constexpr float barWidth = 44.0f, barHeight = 4.0f, gap = 4.0f;
+    const auto font = theme::font(9.5f);
+    const juce::String in = "in";
+    const float inWidth = widthOf(font, in), textWidth = std::max(widthOf(font, text), widthOf(font, withTrueMinus("-60")));
+    const float total = inWidth + gap + barWidth + gap + textWidth;
+    float x = line.getX() + std::max(0.0f, 0.5f * (line.getWidth() - total));
+    const float cy = line.getCentreY();
+    g.setFont(font);
+    g.setColour(theme::dim);
+    g.drawText(in, juce::Rectangle<float>(x, line.getY(), inWidth + 1.0f, line.getHeight()), juce::Justification::centredLeft, false);
+    x += inWidth + gap;
+    const auto bar = juce::Rectangle<float>(x, cy - 0.5f * barHeight, barWidth, barHeight);
+    g.setColour(kBarBack);
+    g.fillRoundedRectangle(bar, 2.0f);
+    if (fraction > 0.0f) {
+        g.setColour(levelDb >= 0.0f ? theme::danger : levelDb > -6.0f ? theme::caution : theme::mint);
+        g.fillRoundedRectangle(bar.withWidth(std::max(2.0f, barWidth * std::min(1.0f, fraction))), 2.0f);
+    }
+    x += barWidth + gap;
+    g.setColour(theme::dim);
+    g.drawText(text, juce::Rectangle<float>(x, line.getY(), textWidth + 1.0f, line.getHeight()), juce::Justification::centredRight, false);
+}
+
 }  // namespace sqlive::ui::stripparts

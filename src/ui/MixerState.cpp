@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "model/Effects.h"
+#include "model/Mics.h"
 #include "model/Routing.h"
 #include "model/Units.h"
 #include "model/Words.h"
@@ -98,6 +99,17 @@ std::vector<MixerState::EffectSlot> slotsOf(const app::Session& session, const a
     return slots;
 }
 
+// A song's autotune key as the Tune button says it: "C", "F#" (major), "Em" (minor), "Chr" (chromatic), "Cust" (custom).
+juce::String keyShortForm(const model::AutotuneDoc& doc) {
+    switch (doc.scale) {
+    case model::TuneScale::Major: return model::noteName(doc.key);
+    case model::TuneScale::Minor: return model::noteName(doc.key) + "m";
+    case model::TuneScale::Chromatic: return "Chr";
+    case model::TuneScale::Custom: break;
+    }
+    return "Cust";
+}
+
 const juce::String kDot = juce::String::fromUTF8(" \xc2\xb7 ");   // " · "
 
 // The output's own strip: its trim on the fader, its bus's meter, and in Edit mode its chain.
@@ -175,6 +187,30 @@ void addSongStrips(MixerState& state, const app::Session& session, const juce::S
         }
         state.strips.push_back(strip);
     }
+
+    // The rig's mics, after the parts: the rig's chain, this song's autotune, the level coming in. Mics are always live.
+    const auto mics = session.mics();
+    for (std::size_t i = 0; i < mics.size(); ++i) {
+        const auto& mic = mics[i];
+        Strip strip;
+        strip.target = {LevelTarget::Kind::Mic, {}, {}, {}, mic.roleId};
+        strip.name = mic.name;
+        strip.colour = mic.colour;
+        strip.db = mic.levelDb;
+        strip.muted = mic.muted;
+        strip.canMute = true;
+        strip.group = 2;
+        strip.mic = true;
+        strip.meter = {Meter::Kind::Mic, static_cast<int>(i), -1};
+        strip.inputMeter = Meter{Meter::Kind::MicInput, static_cast<int>(i), -1};
+        if (const auto tune = session.autotune(songId, mic.roleId))
+            strip.tune = Strip::Tune{true, tune->on, keyShortForm(*tune)};
+        if (!show) {                                              // the rig's chain, "RIG EFFECTS": Edit mode only
+            strip.effectsTarget = {{}, {}, session.rigId(), {}, mic.roleId};
+            strip.effects = slotsOf(session, strip.effectsTarget);
+        }
+        state.strips.push_back(strip);
+    }
 }
 
 // An output: every role it may carry, click and cues first, each with its level, its own pan there or "Follow", and its
@@ -218,6 +254,26 @@ juce::String addOutputStrips(MixerState& state, const app::Session& session, con
 
         if (!strip.db) said.add("no " + role->name.toLowerCase());
         else if (*strip.db > 0.0f) said.add("plenty of " + role->name.toLowerCase());
+    }
+    // The mics this output sends, after the roles: role strips, with their own level and pan here.
+    for (const auto& mic : model.band().micRoles) {
+        const auto sent = mix.find(mic.id);
+        if (sent == mix.end() || !model::mayRouteMic(output.label)) continue;
+        Strip strip;
+        strip.target = {LevelTarget::Kind::Mix, {}, {}, output.id, mic.id};
+        strip.name = mic.name;
+        strip.colour = mic.colour;
+        strip.db = sent->second;
+        strip.canMute = false;                                    // an M here would stop sending it, and the strip would go
+        strip.group = 2;
+        const auto own = pans.find(mic.id);
+        strip.linked = own == pans.end();
+        strip.linkable = !show;
+        strip.pan = strip.linked ? 0 : own->second;
+        strip.panChangedTonight = session.panChangedTonight(strip.target);
+        if (const int index = model::roleIndex(model.band(), mic.id); index >= 0 && bus >= 0)
+            strip.meter = {MixerState::Meter::Kind::RoleOnBus, index, bus};
+        state.strips.push_back(strip);
     }
     const juce::String always = "This mix is the same in every song.";
     return said.isEmpty() ? always : "What the " + output.name.toLowerCase() + " hears: " + said.joinIntoString(", ") + ". " + always;

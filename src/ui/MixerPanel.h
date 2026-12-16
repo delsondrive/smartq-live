@@ -55,6 +55,10 @@ namespace sqlive::ui {
 // false to every key, nothing in it wants the keyboard, and no typing opens, so every key reaches the window and its
 // ShowController. Entering Show mode drops the selection and any typing (what was typed isn't set).
 //
+// A rig mic's strip (the Song editor's mixer; docs/mockups/live-mics.html #strips): M mutes the mic (Session::setMute, tonight's, never
+// saved), the Tune button opens the autotune page (onOpenTune) or, on its power dot, switches this song's autotune
+// (Session::switchAutotune), and the strip's second meter is the input level under its name.
+//
 // Effects (docs/mockups/effects.html, #mixer and #output; Edit mode only, where the state gives boxes): every full strip of a
 // row with boxes keeps the box's room (ChannelStrip::setEffectsRow). A click on a slot asks the page for the effects window
 // (onOpenEffects, with the slot's index; -1 for "+", the window's add menu); the dot is one Session::switchEffect; a slot
@@ -79,6 +83,9 @@ public:
     // A click in a strip's Effects box: the window on that chain at that effect (-1: its add menu). The pages give it
     // AppShell::openEffects.
     std::function<void(const app::EffectsTarget&, int index)> onOpenEffects;
+    // A click on a mic strip's Tune button (not its power dot, which switches this song's autotune for the mic): the autotune
+    // page for that mic, in this song. Edit mode only. Nothing is connected to it yet (the autotune window is a later step).
+    std::function<void(const juce::String& songId, const juce::String& micRoleId)> onOpenTune;
     void setCompact(bool);
     int minimumHeight() const;                                    // a whole strip (a 120 px fader) and the row's scroll bar
     // The height at which its strips show their Effects box as the slim line (minimumHeight when no strip has a box).
@@ -134,6 +141,8 @@ private:
     void setSoloed(int stripIndex, bool soloed);
     void openEffects(int stripIndex, int effectIndex);
     void switchEffect(int stripIndex, int effectIndex, bool on);
+    void openTune(int stripIndex);
+    void switchTune(int stripIndex, bool on);
     void moveEffect(int stripIndex, int from, int to);
     bool pinned(int stripIndex) const;                            // the output strip, held at the right
     void resetPeaksIfASongStarted();
