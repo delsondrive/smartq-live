@@ -13,10 +13,10 @@
 namespace sqlive::app {
 
 // One level a fader sets: a part's gain, a song's click offset, a send in an output's mix, an output's trim, or one of the
-// band's click, cues and pad levels.
+// band's click, cues and pad levels, or a live mic's own level (its fader, the rig's).
 struct LevelTarget {
-    enum class Kind { Part, SongClick, Mix, OutputTrim, BandClick, BandCues, BandPad } kind;
-    juce::String songId, partId, outputId, roleId;                // whichever the kind needs
+    enum class Kind { Part, SongClick, Mix, OutputTrim, BandClick, BandCues, BandPad, Mic } kind;
+    juce::String songId, partId, outputId, roleId;                // whichever the kind needs (Mic: roleId, the mic role)
     bool operator==(const LevelTarget&) const = default;
     // Written by hand, like model::DocKey's: juce::String has no <=>, so a defaulted one would be deleted.
     // Compares kind, then songId, partId, outputId, roleId with juce::String::compare.
@@ -43,7 +43,7 @@ public:
     void clear();
 
     model::SongDoc apply(model::SongDoc) const;                   // its parts' gains, mutes and pans, and its click offset
-    model::RigDoc apply(model::RigDoc) const;                     // its outputs' mixes, trims and own pans
+    model::RigDoc apply(model::RigDoc) const;                     // its outputs' mixes, trims and own pans, its mics' levels
     model::BandDoc apply(model::BandDoc) const;                   // the click, cues and pad levels
 
     juce::String toJson() const;

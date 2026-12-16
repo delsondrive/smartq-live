@@ -23,7 +23,7 @@ std::strong_ordering compareText(const juce::String& a, const juce::String& b) {
 
 constexpr std::pair<Kind, const char*> kKindNames[] = {
     {Kind::Part, "part"}, {Kind::SongClick, "songClick"}, {Kind::Mix, "mix"}, {Kind::OutputTrim, "outputTrim"},
-    {Kind::BandClick, "bandClick"}, {Kind::BandCues, "bandCues"}, {Kind::BandPad, "bandPad"}};
+    {Kind::BandClick, "bandClick"}, {Kind::BandCues, "bandCues"}, {Kind::BandPad, "bandPad"}, {Kind::Mic, "mic"}};
 
 const char* nameOf(Kind kind) {
     for (const auto& [k, name] : kKindNames)
@@ -115,6 +115,9 @@ model::SongDoc Tonight::apply(model::SongDoc song) const {
 
 model::RigDoc Tonight::apply(model::RigDoc rig) const {
     for (const auto& [target, db] : levels_) {
+        if (target.kind == Kind::Mic && db.has_value())
+            for (auto& input : rig.inputs)
+                if (input.roleId == target.roleId) input.levelDb = *db;
         if (target.kind != Kind::Mix && target.kind != Kind::OutputTrim) continue;
         for (auto& out : rig.outputs) {
             if (out.id != target.outputId) continue;
@@ -218,6 +221,9 @@ std::vector<std::pair<juce::String, juce::var>> Tonight::asCommands(const juce::
         case Kind::BandClick: commands.emplace_back("band.setLevel", jsonObject({{"which", "click"}, {"db", value}})); break;
         case Kind::BandCues: commands.emplace_back("band.setLevel", jsonObject({{"which", "cues"}, {"db", value}})); break;
         case Kind::BandPad: commands.emplace_back("band.setLevel", jsonObject({{"which", "pad"}, {"db", value}})); break;
+        case Kind::Mic:
+            commands.emplace_back("input.set", jsonObject({{"rigId", rigId}, {"roleId", target.roleId}, {"levelDb", value}}));
+            break;
         }
     }
     for (const auto& [target, mute] : mutes_)

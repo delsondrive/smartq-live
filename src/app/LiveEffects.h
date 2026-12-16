@@ -12,6 +12,7 @@
 #include "engine/MixSetup.h"
 #include "engine/PreparedSong.h"
 #include "model/Documents.h"
+#include "model/Effects.h"
 
 namespace sqlive::engine {
 class Engine;
@@ -21,11 +22,12 @@ struct PartEffects;
 
 namespace sqlive::app {
 
-// Where a chain of effects is: a part of a song (songId and partId), or an output of a rig (rigId and outputId; "" for the rig
-// chosen now).
+// Where a chain of effects is: a part of a song (songId and partId), an output of a rig (rigId and outputId; "" for the rig
+// chosen now), or a mic input of a rig (rigId, as for an output, and micRoleId).
 struct EffectsTarget {
-    juce::String songId, partId, rigId, outputId;
+    juce::String songId, partId, rigId, outputId, micRoleId;
     bool isPart() const { return songId.isNotEmpty(); }
+    bool isMic() const { return !isPart() && micRoleId.isNotEmpty(); }
     bool operator==(const EffectsTarget&) const = default;
 };
 
@@ -64,8 +66,15 @@ public:
     // came or went, an output moved to another bus, or the mix's buses, the rate or the block size changed.
     void updateOutputs(const model::RigDoc&, const engine::MixSetup&, int deviceOutputChannels, double sampleRate,
                        int maxBlockFrames);
-    // The engine was prepared (a device started), which dropped its output effects: the next updateOutputs makes every
-    // output chain again and sends them.
+    // The rig's mic inputs' chains (Gate, EQ, Dynamic, De-Ess; mono), by mic role id, for the session's LiveMics: as for
+    // outputs, settings go into the chains, and a chain is made again only when its kinds or their order change (or the
+    // rate or the block size). True when a new LiveMics must be made: fresh was asked for (a mic's input, gain, delay or
+    // row changed), or a chain was made, made again or let go of; every chain is then made new, so the new LiveMics shares
+    // none with the one the engine still plays.
+    bool updateMics(const model::RigDoc&, double sampleRate, int maxBlockFrames, bool fresh);
+    std::shared_ptr<engine::EffectChain> micChain(const juce::String& roleId) const;   // null: no effect on there
+    // The engine was prepared (a device started), which dropped its output effects and its mics: the next updateOutputs
+    // makes every output chain again and sends them, and the next updateMics every mic chain.
     void deviceStarted();
     // Sends what waits; what the engine's full queue refused waits for the next call.
     void send(engine::Engine&);
@@ -79,6 +88,8 @@ public:
     };
     Playing playingPart(std::uint64_t serial, const juce::String& partId) const;
     Playing playingOutput(const juce::String& outputId) const;
+    Playing playingMic(const juce::String& roleId) const;
+    float micReductionDb(const juce::String& roleId, int index) const;
     // How many dB the effect at that index of the part's or output's effects is turning the audio down now: 0 for one that
     // isn't in its chain, an EQ or a Width, or with no chain playing.
     float partReductionDb(std::uint64_t serial, const juce::String& partId, int index) const;
@@ -113,8 +124,9 @@ private:
     };
 
     // Brings a chain to its effects. True when the chain was made, made again or let go of; fresh makes it again in any case.
-    static bool bringUp(Chain&, const std::vector<model::EffectDoc>&, bool part, bool stereo, double sampleRate,
-                        int maxBlockFrames, bool fresh);
+    // getsMic: an output that sends a mic, whose Limit looks ahead 1 ms at most (as model::buildOutputEffects).
+    static bool bringUp(Chain&, const std::vector<model::EffectDoc>&, model::EffectPlace, bool stereo, double sampleRate,
+                        int maxBlockFrames, bool fresh, bool getsMic = false);
     static float reductionOf(const Chain&, int index);
     std::shared_ptr<engine::PartEffects> partEffectsOf(const SongChains&, int maxBlockFrames) const;
     bool bringUpSong(SongChains&, const model::SongDoc&, int maxBlockFrames, bool fresh);
@@ -131,6 +143,11 @@ private:
     int output_block_ = 0;
     bool outputs_fresh_ = true;                                  // the next updateOutputs makes every chain again
     std::optional<std::shared_ptr<engine::OutputEffects>> unsent_outputs_;   // null inside: clear them
+
+    std::map<juce::String, Chain> mics_;                         // by mic role id: the rig's inputs
+    double mic_rate_ = 0.0;
+    int mic_block_ = 0;
+    bool mics_fresh_ = true;                                     // the next updateMics makes every chain again
 };
 
 }  // namespace sqlive::app

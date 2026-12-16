@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include <juce_audio_devices/juce_audio_devices.h>
 
@@ -13,15 +14,20 @@
 
 namespace sqlive::app {
 
-// A device to open: its type ("ASIO", "Windows Audio", …) and name, and the rate and buffer size to ask it for.
+// A device to open: its type ("ASIO", "Windows Audio", …) and name, the rate and buffer size to ask it for, and how many
+// inputs (1 to inputChannels, for the rig's live mics; opened through ASIO only, else none).
 struct DeviceChoice {
     juce::String type, name;
     double sampleRate = 48000.0;
     int bufferSize = 512;
+    int inputChannels = 0;
 };
 
-// Connects the session's engine to a sound card. It opens a device's outputs (all of them, no inputs), prepares the engine
-// whenever the device starts, and runs Engine::process in the device's callback, with an optional test tone on top.
+// Connects the session's engine to a sound card. It opens a device's outputs (all of them) and, through ASIO, the inputs the
+// rig's live mics come in on (none otherwise, so a rig with no mics opens as it always has), prepares the engine
+// whenever the device starts, and runs Engine::process in the device's callback, with an optional test tone on top. The
+// device's inputs are copied first into a buffer of its own, made as the device starts: Engine::process clears the outputs
+// before it reads the inputs, and a driver may hand the same memory for both.
 //
 // A device that goes away interrupts the session and is tried again every 2 s with the last choice, until it opens; so is
 // the rig's own device when openFromRig can't open it. One that comes back, at whatever rate and channel count, is handed
@@ -34,11 +40,15 @@ public:
 
     juce::StringArray deviceTypes();                              // "ASIO", "Windows Audio", …
     juce::StringArray devicesOfType(const juce::String& type);
-    juce::Result open(const DeviceChoice&);                       // every output channel the device has; no inputs
+    juce::Result open(const DeviceChoice&);                       // every output channel the device has, and inputChannels
+                                                                  // inputs when the type is ASIO
     juce::Result openFromRig();                                   // the rig's binding for this computer; fails with a plain reason
                                                                   // when there is none. A bound device that can't be opened is
                                                                   // taken as lost and tried again every 2 s
     bool hasBindingForThisComputer() const;                       // the rig has a device named for settings().computerName()
+    // What openFromRig asks for: the binding's device at the rig's rate and buffer size, with inputs up to the rig's highest
+    // mic input when the binding's type is ASIO, else none.
+    static DeviceChoice choiceFor(const model::RigDoc&, const model::ComputerBinding&);
     void close();                                                 // and, a song playing, ends its MIDI (Engine::deviceStopped);
                                                                   // so does the destructor
     bool isOpen() const;                                          // a device is open and running
@@ -50,6 +60,13 @@ public:
     int bufferSize() const;
     int outputChannels() const;
     int outputLatencySamples() const;
+    int inputLatencySamples() const;
+    int inputChannels() const;                                    // the inputs open: 0 without ASIO or a rig with no mics
+    bool inputsAvailable() const;                                 // an ASIO device is open, so live mics can play
+    double audioLoad() const;                                     // how busy the audio callback is, 0 to 1 (getCpuUsage)
+    int dropouts() const;                                         // the driver's dropouts since resetDropouts (or the device
+                                                                  // opening); -1 when it can't tell
+    void resetDropouts();
 
     void setTestTone(int channel);                                // -1 = off; a 440 Hz sine at -20 dB on that channel (0-based),
                                                                   // at Engine::sampleRate()
@@ -62,9 +79,13 @@ public:
 
     // What the device callback does: records the anchor, then the engine's output, then the test tone. Public for tests.
     void renderBlock(float* const* out, int numChannels, int frames) noexcept;
+    // The same with the device's inputs, copied first into the host's own buffer (inputs past those deviceStarting made
+    // room for are left out), so in may share memory with out.
+    void renderBlock(const float* const* in, int numIn, float* const* out, int numOut, int frames) noexcept;
     // What audioDeviceAboutToStart does on its own thread, before the first callback: Engine::prepare, and the rate and
-    // output latency (read from the device there, once) for the anchor, which is not valid until the first block.
-    void deviceStarting(double sampleRate, int bufferSize, int outputLatencySamples = 0);
+    // output latency (read from the device there, once) for the anchor, which is not valid until the first block; and room
+    // for a block of each of the device's inputs.
+    void deviceStarting(double sampleRate, int bufferSize, int outputLatencySamples = 0, int inputChannels = 0);
     // What audioDeviceStopped (or audioDeviceError) does first, on the device's thread, when open or close didn't cause it:
     // Engine::deviceStopped (the MIDI notes left sounding end, the gear that follows start and stop is stopped), then tells
     // the session the device stopped.
@@ -114,6 +135,14 @@ private:
     std::atomic<double> anchor_rate_{48000.0};
     std::atomic<double> anchor_latency_seconds_{0.0};
     std::atomic<std::uint32_t> anchor_device_starts_{0};
+
+    // The device's inputs, copied here each block before the engine runs (made by deviceStarting, never on the audio thread),
+    // and the channel pointers handed to the engine (made in the constructor).
+    std::vector<std::vector<float>> input_;
+    int input_frames_ = 0;
+    std::vector<const float*> in_ptrs_;
+    std::vector<float*> out_ptrs_;
+    int xrun_base_ = 0;                                           // resetDropouts's
 
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);       // what posted calls check, so none runs after this has gone
 };

@@ -58,6 +58,11 @@ std::optional<float> savedLevel(const app::Session& session, const LevelTarget& 
     case LevelTarget::Kind::BandClick: return model.band().clickDb;
     case LevelTarget::Kind::BandCues: return model.band().cuesDb;
     case LevelTarget::Kind::BandPad: return model.band().padDb;
+    case LevelTarget::Kind::Mic:
+        if (const auto* rig = model.rig(session.rigId()))
+            for (const auto& input : rig->inputs)
+                if (input.roleId == target.roleId) return input.levelDb;
+        return std::nullopt;
     }
     return std::nullopt;
 }

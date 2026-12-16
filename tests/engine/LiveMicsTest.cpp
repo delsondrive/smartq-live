@@ -13,7 +13,6 @@
 #include "engine/LiveMics.h"
 #include "engine/Meters.h"
 #include "engine/MixSetup.h"
-#include "model/Mics.h"
 #include "tests/support/AllocGuard.h"
 #include "tests/support/Voices.h"
 #include "tune/PitchShifter.h"
@@ -25,9 +24,6 @@ using namespace sqlive::engine;
 using namespace sqlive::test;
 namespace dsp = smartq::dsp;
 namespace tune = sqlive::tune;
-
-// The engine keeps no model headers, so its own count of mics is checked against the model's here.
-static_assert(sqlive::engine::kMaxMics == sqlive::model::kMaxMics);
 
 namespace {
 

@@ -29,11 +29,14 @@ bool sameApartFromEffects(model::SongDoc a, model::SongDoc b) {
 
 // ---- One chain ---------------------------------------------------------------------------------------------------------
 
-bool LiveEffects::bringUp(Chain& c, const std::vector<model::EffectDoc>& effects, bool part, bool stereo, double sampleRate,
-                          int maxBlockFrames, bool fresh) {
-    const auto place = part ? model::EffectPlace::Part : model::EffectPlace::Output;
+bool LiveEffects::bringUp(Chain& c, const std::vector<model::EffectDoc>& effects, model::EffectPlace place, bool stereo,
+                          double sampleRate, int maxBlockFrames, bool fresh, bool getsMic) {
     auto wanted = model::chainOf(effects, place, stereo);
     c.slots = model::chainSlots(effects, place, stereo);
+    // A mic sent here must reach the ears in time: the Limit looks ahead 1 ms at most (a setting, so no new chain).
+    if (getsMic)
+        for (auto& s : wanted)
+            if (auto* limit = std::get_if<smartq::dsp::LimitSettings>(&s)) limit->lookaheadMs = std::min(limit->lookaheadMs, 1.0);
     // Kept while it has effects, all of them off included: a switch is a setting (every slot bypassed plays the audio as it
     // is, bit for bit, as a show plays such a part), never a cold chain, nor a jump in an output's delay.
     if (wanted.empty()) {
@@ -67,7 +70,8 @@ bool LiveEffects::bringUpSong(SongChains& song, const model::SongDoc& doc, int m
         const auto part = std::find_if(doc.parts.begin(), doc.parts.end(),
                                        [&](const model::PartDoc& p) { return p.id == song.partIds[i]; });
         static const std::vector<model::EffectDoc> none;
-        changed = bringUp(song.parts[i], part != doc.parts.end() ? part->effects : none, true, song.stereo[i], song.sampleRate,
+        changed = bringUp(song.parts[i], part != doc.parts.end() ? part->effects : none, model::EffectPlace::Part, song.stereo[i],
+                          song.sampleRate,
                           maxBlockFrames, fresh)
                   || changed;
     }
@@ -161,7 +165,12 @@ void LiveEffects::updateOutputs(const model::RigDoc& rig, const engine::MixSetup
         }
         out.bus = bus;
         out.stereo = o.stereo;
-        changed = bringUp(out.chain, o.effects, false, o.stereo, sampleRate, maxBlockFrames, fresh || moved) || changed;
+        // An output that sends any of the rig's mics holds its Limit to 1 ms of lookahead.
+        const bool getsMic = std::any_of(rig.inputs.begin(), rig.inputs.end(),
+                                         [&o](const model::InputDoc& in) { return o.mix.count(in.roleId) > 0; });
+        changed = bringUp(out.chain, o.effects, model::EffectPlace::Output, o.stereo, sampleRate, maxBlockFrames, fresh || moved,
+                          getsMic)
+                  || changed;
         next.emplace(o.id, std::move(out));
     }
     for (const auto& [id, gone] : outputs_) changed = changed || gone.chain.chain != nullptr;   // removed, or off the mix
@@ -177,7 +186,10 @@ void LiveEffects::updateOutputs(const model::RigDoc& rig, const engine::MixSetup
     unsent_outputs_ = any ? engine::OutputEffects::make(std::move(byBus), mix, maxBlockFrames) : nullptr;
 }
 
-void LiveEffects::deviceStarted() { outputs_fresh_ = true; }
+void LiveEffects::deviceStarted() {
+    outputs_fresh_ = true;
+    mics_fresh_ = true;
+}
 
 LiveEffects::Playing LiveEffects::playingPart(std::uint64_t serial, const juce::String& partId) const {
     const auto* c = partChainOf(serial, partId);
@@ -212,6 +224,50 @@ void LiveEffects::holdOutput(const juce::String& outputId, bool held) {
     found->second.chain.chain->setHeldWithoutEffects(held);
 }
 
+// ---- Mic inputs --------------------------------------------------------------------------------------------------------
+
+bool LiveEffects::updateMics(const model::RigDoc& rig, double sampleRate, int maxBlockFrames, bool fresh) {
+    fresh = fresh || mics_fresh_ || sampleRate != mic_rate_ || maxBlockFrames != mic_block_;
+    mics_fresh_ = false;
+    mic_rate_ = sampleRate;
+    mic_block_ = maxBlockFrames;
+    const auto bring = [&](bool all) {
+        bool changed = false;
+        std::map<juce::String, Chain> next;
+        for (const auto& input : rig.inputs) {
+            Chain chain;
+            if (const auto old = mics_.find(input.roleId); old != mics_.end()) {
+                chain = std::move(old->second);
+                mics_.erase(old);
+            }
+            changed = bringUp(chain, input.effects, model::EffectPlace::Mic, false, sampleRate, maxBlockFrames, all) || changed;
+            next.emplace(input.roleId, std::move(chain));
+        }
+        for (const auto& [id, gone] : mics_) changed = changed || gone.chain != nullptr;   // its input removed
+        mics_ = std::move(next);
+        return changed;
+    };
+    // A new LiveMics takes every chain new, so none is shared with the one the engine still plays until it takes the new.
+    const bool changed = bring(fresh);
+    if (changed && !fresh) bring(true);
+    return changed || fresh;
+}
+
+std::shared_ptr<engine::EffectChain> LiveEffects::micChain(const juce::String& roleId) const {
+    const auto found = mics_.find(roleId);
+    return found != mics_.end() ? found->second.chain : nullptr;
+}
+
+LiveEffects::Playing LiveEffects::playingMic(const juce::String& roleId) const {
+    const auto found = mics_.find(roleId);
+    if (found == mics_.end() || found->second.chain == nullptr) return {};
+    return {found->second.chain, found->second.slots};
+}
+
+float LiveEffects::micReductionDb(const juce::String& roleId, int index) const {
+    const auto found = mics_.find(roleId);
+    return found != mics_.end() ? reductionOf(found->second, index) : 0.0f;
+}
 // ---- Sending -----------------------------------------------------------------------------------------------------------
 
 void LiveEffects::send(engine::Engine& engine) {

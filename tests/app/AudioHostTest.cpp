@@ -213,3 +213,38 @@ TEST_CASE("opening a device that fails mid-song stops the gear that follows star
     std::vector<engine::OutMidi> out; while (s.engine().popMidi(m)) out.push_back(m);
     REQUIRE(out.size() == 1);  CHECK(out[0].data[0] == 0xFC);
 }
+TEST_CASE("a rig's mic inputs are opened through ASIO only, up to the highest one", "[audiohost]") {
+    model::RigDoc rig;  rig.sampleRate = 48000.0;  rig.bufferSize = 128;
+    model::InputDoc lead;  lead.roleId = "m1";  lead.channel = 3;
+    model::InputDoc bv;    bv.roleId = "m2";    bv.channel = 2;
+    model::ComputerBinding binding;  binding.deviceType = "Windows Audio";  binding.deviceName = "Speakers";
+    CHECK(AudioHost::choiceFor(rig, binding).inputChannels == 0);   // no mics: no inputs, as before
+    rig.inputs = {lead, bv};
+    auto choice = AudioHost::choiceFor(rig, binding);
+    CHECK(choice.inputChannels == 0);                              // Windows Audio: the rig plays without its mics
+    CHECK(choice.type == "Windows Audio");  CHECK(choice.name == "Speakers");
+    CHECK(choice.sampleRate == 48000.0);  CHECK(choice.bufferSize == 128);
+    binding.deviceType = "ASIO";
+    CHECK(AudioHost::choiceFor(rig, binding).inputChannels == 3);
+}
+TEST_CASE("a block's inputs reach the mics even when the driver hands the same memory for an output", "[audiohost]") {
+    DemoSession d; app::AudioHost host(*d.session); auto& s = *d.session;
+    CHECK_FALSE(host.inputsAvailable());  CHECK(host.inputLatencySamples() == 0);
+    CHECK(host.audioLoad() == 0.0);  CHECK(host.dropouts() == 0);
+    CHECK(s.micToEarsMs() == 0.0);                                 // no mics, and no device open
+    REQUIRE(s.addMic({}, "Lead vox"));
+    const auto id = s.mics()[0].roleId;
+    REQUIRE(s.commands().run("mix.setLevel", params({{"rigId", s.rigId()}, {"outputId", s.model().rig(s.rigId())->outputs[0].id},
+                                                     {"roleId", id}, {"db", 0.0}})).ok);
+    CHECK(s.micToEarsMs() == 0.0);                                 // a host with no device open has no numbers to give
+    host.deviceStarting(48000.0, 512, 0, 1);  host.deviceBack(48000.0, 2);   // as a device with one input would
+    std::vector<float> l(512, 0.25f), r(512, 0.0f);
+    const float* in[1] = {l.data()};                               // input 1 in the same memory as output 1
+    float* out[2] = {l.data(), r.data()};
+    host.renderBlock(in, 1, out, 2, 512);
+    CHECK(l[511] == Catch::Approx(0.25f).margin(1e-4));            // copied before the engine cleared the outputs
+    CHECK(r[511] == Catch::Approx(0.25f).margin(1e-4));
+    std::fill(l.begin(), l.end(), 0.25f);
+    { sqlive::test::AllocGuard guard; host.renderBlock(in, 1, out, 2, 512); }
+    CHECK(sqlive::test::allocationCount() == 0);
+}

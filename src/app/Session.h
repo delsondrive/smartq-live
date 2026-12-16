@@ -24,6 +24,7 @@
 #include "app/Tonight.h"
 #include "app/VoiceMaker.h"
 #include "engine/Engine.h"
+#include "engine/LiveMics.h"
 #include "model/Autosaver.h"
 #include "model/BandFolder.h"
 #include "model/BandModel.h"
@@ -34,6 +35,7 @@
 
 namespace sqlive::app {
 
+class AudioHost;
 class LevelChecker;
 class MidiPorts;
 class ShowArrangement;
@@ -86,6 +88,18 @@ struct ArrangementView {                    // the song that is playing, or the 
     bool looping = false;
     int barsLeft = 0;                       // in the playing section, counting the bar that is playing
     juce::String then;                      // "then → Verse 2", "then → Chorus again", "then → the end", "" when nothing plays
+};
+
+// A live mic input of the rig chosen now, as the views show it (Session::mics).
+struct MicNow {
+    juce::String roleId, name;
+    juce::Colour colour;
+    int channel = 1;                        // the device input, 1-based
+    float gainDb = 0.0f, levelDb = 0.0f;    // levelDb as heard: tonight's change included
+    bool muted = false;
+    bool tuneOffTonight = false;            // Show mode's "autotune off"
+    bool hasTune = false;                   // the song playing, else the next entry's, has autotune switched on for it
+    int delaySamples = 0;                   // the mic's whole delay (model::micDelaySamples): 0 with no autotune in any song
 };
 
 // The hub on the message thread: it owns the band (model, command layer, autosaver), the song cache and the engine, keeps
@@ -235,8 +249,8 @@ public:
     bool switchEffect(const EffectsTarget&, int index, bool on);
     void setEffect(const EffectsTarget&, int index, const model::EffectDoc&, const juce::String& gestureId);
     // While held, that chain plays its input at the loudness its effects would give (EffectChain::setHeldWithoutEffects): a
-    // part of the song playing in Edit mode, or an output of the rig chosen now. Ignored otherwise. Entering Show mode lets
-    // go of every hold.
+    // part of the song playing in Edit mode, or an output of the rig chosen now; a mic of it plays its dry voice, without its
+    // chain or its autotune (LiveMics::setHeldDry). Ignored otherwise. Entering Show mode lets go of every hold.
     void holdWithoutEffects(const EffectsTarget&, bool held);
     // How many dB that effect is turning the audio down now, from the chain that plays: a part of the song playing in Edit
     // mode, or an output's in either mode. 0 otherwise, and for an effect that turns nothing down.
@@ -248,6 +262,52 @@ public:
     LiveEffects::Playing playingChain(const EffectsTarget&) const;
     std::uint64_t partEffectsSent() const;                       // for tests: how many PartEffects the engine has taken
     std::uint64_t outputEffectsSent() const;                     // for tests: and OutputEffects
+
+    // Live mics (SessionMics.cpp). The rig's mic inputs play through a LiveMics made here (each input's chain from
+    // LiveEffects, its delay from model::micDelaySamples), made again when the device starts, the rig or an input changes
+    // (its channel, gain or row), a chain's kinds change, or a song's autotune voice changes a mic's delay; a setting goes
+    // into the chain or the autotune that plays. Each song the engine holds gets its SongTunes (every mic's autotune in it,
+    // by its place in the rig's inputs) with its cue, and again on every edit of them, in both modes.
+    //
+    // Changes are commands ("add mic", "Autotune on Lead vox", …), refused in Show mode (false, or ignored). A mic's level
+    // is a LevelTarget::Kind::Mic (setLevel: Edit mode input.set, Show mode tonight only, kept like the others). A mic's
+    // mute and "autotune off" are the session's own, never saved; "autotune off" is a show's switch (ignored in Edit mode),
+    // cleared on leaving the show. A mic's effects are the EffectsTarget with micRoleId.
+    std::vector<MicNow> mics() const;                            // the chosen rig's inputs, in order
+    // Edit mode: the band's mic role existingRoleIdOrEmpty, or a new one named newName, on the rig's next free input, as
+    // one undo step ("add mic"). false when refused (Show mode, a full rig, a name taken, a mic already on the rig).
+    bool addMic(const juce::String& existingRoleIdOrEmpty, const juce::String& newName);
+    bool removeMic(const juce::String& roleId);                  // the input only: the role and its songs' autotune stay
+    void setMicInput(const juce::String& roleId, int channel);   // 1-based
+    void setMicGain(const juce::String& roleId, float db, const juce::String& gestureId);
+    void setMute(const LevelTarget&, bool);                      // a Part target, as above, or a Mic target
+    bool muted(const LevelTarget&) const;
+    void setTuneOffTonight(const juce::String& roleId, bool);    // Show mode only; never kept, never written
+    bool tuneOffTonight(const juce::String& roleId) const;
+    // A song's autotune for a mic. add starts from the settings that mic had in the song whose autotune was edited last
+    // here (add, set, switch), with this song's own key and scale. Words: "add Autotune on Lead vox", "Autotune on Lead vox"
+    // (a setting, coalesced by gestureId), "switch off Autotune on Lead vox", "remove Autotune on Lead vox", "apply Autotune
+    // on Lead vox to every song".
+    std::optional<model::AutotuneDoc> autotune(const juce::String& songId, const juce::String& roleId) const;
+    bool addAutotune(const juce::String& songId, const juce::String& roleId);
+    bool removeAutotune(const juce::String& songId, const juce::String& roleId);
+    void setAutotune(const juce::String& songId, const juce::String& roleId, const model::AutotuneDoc&,
+                     const juce::String& gestureId);
+    bool switchAutotune(const juce::String& songId, const juce::String& roleId, bool on);
+    bool applyAutotuneToAll(const juce::String& songId, const juce::String& roleId);
+    // Edit mode: the autotune page open for the mic, so it tunes while stopped with the settings of the song open in the
+    // Edit page (setEditFocus), when that song has autotune switched on for it. Entering Show mode lets go.
+    void holdTuneOpen(const juce::String& roleId, bool open);
+    tune::TuneReading tuneReading(const juce::String& roleId) const;   // nothing voiced for a mic with no autotune
+    int readTuneHistory(const juce::String& roleId, std::uint64_t& position, tune::TuneReading* out, int max);
+    // Mouth to ear through the app, in ms: the device's input and output latency, two buffers, the largest mic delay and
+    // the slowest chain of an output that gets a mic. 0 with no mics, or while the attached AudioHost has no device open.
+    double micToEarsMs() const;
+    double audioLoad() const;                                    // 0 to 1, the attached AudioHost's; 0 without one
+    int dropouts() const;                                        // since the host's last reset; -1 when the driver can't tell
+    std::uint64_t micsBuilt() const { return mics_built_; }      // for tests: how many LiveMics have been made
+    // AudioHost, as it is made and goes (nullptr): where the device's numbers come from. Not owned.
+    void attachAudioHost(const AudioHost*);
     // Preparing for the show (SessionPrepare.cpp; EffectsPreparer): each part with an effect on, played through its effects
     // once and kept in preparedStore(), so the show finds it there. In Edit mode, 2 s after the last change to a song's
     // effects (or its parts' files), that song is prepared in the background; on opening the band, choosing a setlist and
@@ -443,6 +503,19 @@ private:
     void cueEffects(std::uint64_t serial, const Prepared&);
     bool runEffects(const juce::String& command, const EffectsTarget&, std::initializer_list<std::pair<const char*, juce::var>>,
                     const juce::String& verb, int index, const juce::String& gestureId = {});
+    // Live mics (SessionMics.cpp). refreshMics: the LiveMics brought up to the rig (made again, or settings into it), each
+    // mic's level, mute and switches, and the tunes of the songs the engine holds. cueTunes: a song just given to the
+    // engine gets its SongTunes, sent with it. micsDeviceStarted: the engine was prepared, which dropped them all.
+    // runMics: a mic command, unless in Show mode.
+    void refreshMics();
+    void cueTunes(std::uint64_t serial, const Prepared&);
+    bool sendTunes(std::uint64_t serial, const juce::String& songId);   // false: the engine's queue was full
+    void resendMics();                                           // what the engine's full queue refused, and tunes out of date
+    void micsDeviceStarted();
+    void micsShowChanged();                                      // entering or leaving Show mode
+    bool runMics(const juce::String& command, juce::var params, const juce::String& words, const juce::String& gestureId = {});
+    int micIndex(const juce::String& roleId) const;              // its place in the LiveMics; -1 for none
+    std::shared_ptr<const engine::SongTunes> tunesOf(const juce::String& songId) const;   // null: no mic tuned in it
     void snapshotOnOpening();                                   // Edit mode: the automatic "Opened the folder" snapshot
     // Preparing for the show (SessionPrepare.cpp). startPreparing: made as the band opens, wanting the setlist's songs.
     // noteEffectsEdits: the commands' changed documents; a song whose effects or part files changed is prepared 2 s after
@@ -514,6 +587,24 @@ private:
     model::BandDoc mix_band_;
     model::RigDoc mix_rig_;
     int mix_channels_ = 0;
+
+    // Live mics (SessionMics.cpp).
+    struct MicShape {                                            // what a LiveMics is made from, its chains' kinds aside
+        juce::String roleId;
+        int role = -1, channel = 1, delaySamples = 0;
+        float gainDb = 0.0f;
+        bool operator==(const MicShape&) const = default;
+    };
+    std::shared_ptr<engine::LiveMics> live_mics_;                // the one sent to the engine; null with no inputs
+    std::vector<MicShape> mic_shapes_;                           // by its place in it
+    bool mics_fresh_ = true;                                     // the next refreshMics makes it again (the device started)
+    bool mics_unsent_ = false;                                   // the engine's full queue refused it: sent again
+    std::uint64_t mics_built_ = 0;
+    std::vector<std::optional<tune::AutotuneSettings>> page_sent_;   // by mic: what setTuneSettings was last given
+    std::map<std::uint64_t, std::shared_ptr<const engine::SongTunes>> tunes_sent_;   // by serial: what the engine took
+    std::set<juce::String> mic_muted_, tune_off_, tune_open_, mic_held_;   // by mic role id; never saved
+    std::map<juce::String, juce::String> tune_last_song_;        // by mic role id: the song whose autotune was edited last
+    const AudioHost* host_ = nullptr;                            // attachAudioHost's; not owned
 
     std::map<juce::String, juce::StringArray> solos_;           // by song id: its soloed part ids (setSolo); never saved
     std::map<std::uint64_t, SoloSent> solo_sent_;               // what the engine took last, by serial (playing, cued)

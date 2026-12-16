@@ -12,6 +12,7 @@
 #include "model/CoreCommands.h"
 #include "model/EffectCommands.h"
 #include "model/MicCommands.h"
+#include "model/Mics.h"
 #include "model/DocumentSet.h"
 #include "model/MidiCommands.h"
 #include "model/SectionCommands.h"
@@ -201,6 +202,7 @@ void Session::setDevice(double sampleRate, int outputChannels) {
     engine_.setFollowOn(follow_on_);
     device_stopped_ = false;                                     // a device runs again: what it lets go of from now isn't the stop's
     live_effects_.deviceStarted();                               // the output effects too, made again at the engine's rate
+    micsDeviceStarted();                                         // and the live mics, with every song's tunes
     refreshMix(true);
     refresh();
 }
@@ -283,6 +285,7 @@ void Session::enterShow() {
     stopVoice(false);                                            // and waited for: Show mode never writes the band folder
     mode_ = Mode::Show;
     live_effects_.releaseHolds();                                // a hold on a chain would stick: a show can't let go of it
+    micsShowChanged();                                           // and on a mic, and the autotune page's
     cues_.setShowRunning(true);                                  // nor looks at the cue clips again: the show keeps its own
     solos_.clear();                                              // a show has no solo (SessionSolo.cpp): sent for sure
     assertSolos(true);
@@ -295,6 +298,7 @@ bool Session::leaveShow() {
     if (mode_ == Mode::Edit) return true;
     if (now().playing) return false;
     mode_ = Mode::Edit;
+    micsShowChanged();                                           // "autotune off" was for tonight
     cues_.setShowRunning(false);
     writeShowMemory();                                           // no longer in the show; tonight's changes wait for the answer
     if (std::exchange(snapshot_owed_, false)) snapshotOnOpening();   // the band opened straight into this show
@@ -328,6 +332,10 @@ std::optional<float> Session::level(const LevelTarget& target) const {
     case Kind::BandClick: return bandAsHeard().clickDb;
     case Kind::BandCues: return bandAsHeard().cuesDb;
     case Kind::BandPad: return bandAsHeard().padDb;
+    case Kind::Mic:
+        for (const auto& input : rigAsHeard().inputs)
+            if (input.roleId == target.roleId) return input.levelDb;
+        return std::nullopt;
     }
     return std::nullopt;
 }
@@ -349,11 +357,14 @@ void Session::setLevel(const LevelTarget& target, std::optional<float> db, const
     }
     if (target.kind == LevelTarget::Kind::Mix) {
         const auto* role = model_.role(target.roleId);
+        const auto& mics = model_.band().micRoles;               // a mic role's send: in-ears and PA only
+        const bool mic = std::any_of(mics.begin(), mics.end(), [&](const model::MicRoleDoc& m) { return m.id == target.roleId; });
         const auto* rig = model_.rig(rig_id_);
-        if (role == nullptr || rig == nullptr) return;
+        if ((role == nullptr && !mic) || rig == nullptr) return;
         const auto out = std::find_if(rig->outputs.begin(), rig->outputs.end(),
                                       [&](const model::OutputDoc& o) { return o.id == target.outputId; });
-        if (out == rig->outputs.end() || (db.has_value() && !model::mayRoute(role->kind, out->label))) return;
+        if (out == rig->outputs.end()) return;
+        if (db.has_value() && !(role != nullptr ? model::mayRoute(role->kind, out->label) : model::mayRouteMic(out->label))) return;
     }
     tonight_.setLevel(target, db);
     tonightChanged();
@@ -499,6 +510,7 @@ void Session::refresh() {
     refreshPlayingLevels();
     refreshTransport();
     refreshEffects();
+    refreshMics();
     rememberShow();
     tellLevelChecker();
     if (level_checker_ != nullptr) level_checker_->noteChanges();   // measured again 2 s after the last change, if any
