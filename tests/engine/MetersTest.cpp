@@ -60,7 +60,7 @@ TEST_CASE("the meter slots: one a part, the click, the cues, one a bus and one a
     CHECK(meter::bus(0) != meter::bus(1));
     CHECK(meter::bus(kMaxBuses) == -1);
     CHECK(meter::roleOnBus(0, 0) != meter::roleOnBus(1, 0));
-    CHECK(meter::roleOnBus(kMaxRoles - 1, kMaxBuses - 1) == meter::kSlots - 1);
+    CHECK(meter::roleOnBus(kMaxRoles - 1, kMaxBuses - 1) == meter::kFirstMicInput - 1);   // the mics' slots follow
     CHECK(meter::roleOnBus(kMaxRoles, 0) == -1);
     CHECK(meter::roleOnBus(0, -1) == -1);
 }

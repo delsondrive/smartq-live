@@ -18,6 +18,8 @@ void BlockMeters::clearPeaks() noexcept {
     click = cues = 0.0f;
     roleLeft.fill(0.0f);
     roleRight.fill(0.0f);
+    micInput.fill(0.0f);
+    mic.fill(0.0f);
 }
 
 // Value-initialised: every peak starts at 0.
