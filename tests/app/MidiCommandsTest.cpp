@@ -64,7 +64,14 @@ TEST_CASE("a control can't go back to its default while another control uses it"
     CHECK(model.band().controls.count("start") == 0);                         // Space again
 }
 TEST_CASE("the actions are the mockup's rows", "[midicmd]") {
-    REQUIRE(model::actionInfos().size() == 20);                       // the stage-2 five, the sections, the loop, the early move
+    REQUIRE(model::actionInfos().size() == 24);                       // the stage-2 five, the sections, the loop, the early move, then the four Tune offs
+    for (int i = 1; i <= 4; ++i) {
+        const auto* tune = model::actionInfo("tuneOff" + juce::String(i));
+        REQUIRE(tune != nullptr);
+        CHECK(tune->title == "Autotune off: mic " + juce::String(i));
+        CHECK(tune->defaultBinding.keyCode == 0);
+        CHECK(model::actionInfos()[19 + (std::size_t) i].name == tune->name);   // appended after toggleView
+    }
     CHECK(model::actionInfo("section10")->defaultBinding.keyCode == '0');
     CHECK(model::actionInfo("goToNextSongNow")->defaultBinding.keyCode == 0);   // holding Next song: later's key does it
     CHECK(model::actionInfos()[0].title == "Start the song");

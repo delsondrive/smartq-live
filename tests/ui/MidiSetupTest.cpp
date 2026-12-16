@@ -431,3 +431,17 @@ TEST_CASE("the section row's Learn sets all ten or none", "[midisetup]") {
     input.handle(juce::MidiMessage::noteOn(10, 118, 1.0f), 2.0);   // 118 to 127 fit
     CHECK(s.model().band().controls.at("section10").midiNumber == 127);
 }
+
+TEST_CASE("the MIDI set-up page has an Autotune off row for each mic of the rig", "[midisetup]") {
+    DemoSession d; auto& s = *d.session;
+    REQUIRE(makeMidiSetupState(s, nullptr).controls.size() == 11);   // no mic: no Tune row
+    REQUIRE(s.addMic({}, "Lead vox"));
+    auto state = makeMidiSetupState(s, nullptr);
+    REQUIRE(state.controls.size() == 12);
+    CHECK(state.controls.back().action == "tuneOff1");
+    CHECK(state.controls.back().title == "Autotune off: Lead vox");
+    REQUIRE(s.addMic({}, "BV 1"));
+    state = makeMidiSetupState(s, nullptr);
+    REQUIRE(state.controls.size() == 13);
+    CHECK(state.controls.back().title == "Autotune off: BV 1");
+}
