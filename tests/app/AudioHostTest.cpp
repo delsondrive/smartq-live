@@ -248,3 +248,63 @@ TEST_CASE("a block's inputs reach the mics even when the driver hands the same m
     { sqlive::test::AllocGuard guard; host.renderBlock(in, 1, out, 2, 512); }
     CHECK(sqlive::test::allocationCount() == 0);
 }
+TEST_CASE("a mic added or moved higher on an open device opens it again with its inputs, never mid-song nor in a show", "[audiohost]") {
+    DemoSession d; app::AudioHost host(*d.session); auto& s = *d.session;
+    REQUIRE(s.commands().run("rig.setDevice", params({{"rigId", s.rigId()}, {"computerId", s.settings().computerName()},
+                                                      {"deviceType", "ASIO"}, {"deviceName", "Interface"}})).ok);
+    // Opened as openFromRig would (no device here): what the rig asks for now, so a reopen counts and catches up.
+    const auto opened = [&] { host.deviceOpened(AudioHost::choiceFor(*s.model().rig(s.rigId()), *s.thisComputer())); };
+    std::vector<int> asked;
+    host.onReopenForInputs = [&] {
+        asked.push_back(AudioHost::choiceFor(*s.model().rig(s.rigId()), *s.thisComputer()).inputChannels);
+        opened();
+    };
+    const auto changesSeen = [] { juce::MessageManager::getInstance()->runDispatchLoopUntil(20); };
+    opened();                                                      // a rig with no mics: no inputs
+    changesSeen();
+    CHECK(asked.empty());
+    REQUIRE(s.addMic({}, "Lead vox"));                             // the first mic, on input 1
+    changesSeen();
+    CHECK(asked == std::vector<int>{1});
+    const auto id = s.mics()[0].roleId;
+    s.setMicInput(id, 4);                                          // moved higher
+    changesSeen();
+    CHECK(asked == std::vector<int>{1, 4});
+    s.setMicGain(id, 3.0f, "g");                                   // the same inputs: nothing
+    changesSeen();
+    CHECK(asked.size() == 2);
+    // Mid-song it waits for the stop.
+    const auto songId = d.setlist().entries[0].songId;
+    s.playSong(songId, 0.0);
+    s.advanceWithoutDevice(4800);
+    REQUIRE(s.now().playing);
+    s.setMicInput(id, 6);
+    changesSeen();
+    CHECK(asked.size() == 2);
+    s.perform(Action::Stop);
+    for (int i = 0; i < 50 && (s.now().playing || s.engine().status().state != engine::PlayState::Stopped); ++i)
+        s.advanceWithoutDevice(4800);
+    changesSeen();
+    CHECK(asked == std::vector<int>{1, 4, 6});
+    // A show never reopens its device; leaving it catches up.
+    s.setMicInput(id, 8);
+    s.enterShow();
+    changesSeen();
+    CHECK(asked.size() == 3);
+    REQUIRE(s.leaveShow());
+    changesSeen();
+    CHECK(asked == std::vector<int>{1, 4, 6, 8});
+    CHECK(host.deviceInputCount() == 0);                           // no real device open
+}
+TEST_CASE("a device closed on purpose isn't opened again for a mic added after", "[audiohost]") {
+    DemoSession d; app::AudioHost host(*d.session); auto& s = *d.session;
+    REQUIRE(s.commands().run("rig.setDevice", params({{"rigId", s.rigId()}, {"computerId", s.settings().computerName()},
+                                                      {"deviceType", "ASIO"}, {"deviceName", "Interface"}})).ok);
+    int asked = 0;
+    host.onReopenForInputs = [&] { ++asked; };
+    host.deviceOpened(AudioHost::choiceFor(*s.model().rig(s.rigId()), *s.thisComputer()));
+    host.close();
+    REQUIRE(s.addMic({}, "Lead vox"));
+    host.followRigInputs();
+    CHECK(asked == 0);                                             // closed on purpose: nothing opens by itself
+}

@@ -33,7 +33,11 @@ struct DeviceChoice {
 // the rig's own device when openFromRig can't open it. One that comes back, at whatever rate and channel count, is handed
 // to the session as it is, and nothing plays until the next Start. Nothing is opened unless open or openFromRig is called:
 // tests drive the device hooks themselves.
-class AudioHost : private juce::AudioIODeviceCallback, private juce::Timer {
+//
+// The rig's mic inputs are followed: when they need another number of inputs than the open device was asked for (a mic
+// added, or moved to a higher input), the device is opened again from the rig (followRigInputs, on each of the session's
+// changes), in Edit mode and while nothing plays; mid-song it waits for the stop, and Show mode never reopens.
+class AudioHost : private juce::AudioIODeviceCallback, private juce::Timer, private juce::ChangeListener {
 public:
     explicit AudioHost(Session&);
     ~AudioHost() override;
@@ -62,6 +66,7 @@ public:
     int outputLatencySamples() const;
     int inputLatencySamples() const;
     int inputChannels() const;                                    // the inputs open: 0 without ASIO or a rig with no mics
+    int deviceInputCount() const;                                 // every input the open ASIO device has; 0 otherwise
     bool inputsAvailable() const;                                 // an ASIO device is open, so live mics can play
     double audioLoad() const;                                     // how busy the audio callback is, 0 to 1 (getCpuUsage)
     int dropouts() const;                                         // the driver's dropouts since resetDropouts (or the device
@@ -94,7 +99,18 @@ public:
     void deviceLost();
     void deviceBack(double sampleRate, int outputChannels);
 
+    // What a successful open records: the choice it opened, and that a device it accepted runs. Public for tests, which
+    // open nothing (it doesn't tell the session a device runs).
+    void deviceOpened(const DeviceChoice&);
+    // The rig's mic inputs against what the device was opened with (choiceFor's inputChannels against the last choice's,
+    // for the same device): different, with a device running, in Edit mode and the engine stopped (not in a gap), the
+    // device is opened again from the rig; a lost device being looked for is looked for with the new number. Run on each
+    // of the session's changes, so one deferred while a song played happens at the change its stop brings.
+    void followRigInputs();
+    std::function<void()> onReopenForInputs;                      // tests: called instead of openFromRig
+
 private:
+    void changeListenerCallback(juce::ChangeBroadcaster*) override;   // the session changed: followRigInputs
     void audioDeviceIOCallbackWithContext(const float* const* inputs, int numInputs, float* const* outputs, int numOutputs,
                                           int frames, const juce::AudioIODeviceCallbackContext&) override;
     void audioDeviceAboutToStart(juce::AudioIODevice*) override;

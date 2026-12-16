@@ -27,10 +27,12 @@ const model::ComputerBinding* bindingForThisComputer(const Session& session) {
 AudioHost::AudioHost(Session& session) : session_(session), engine_(session.engine()) {
     out_ptrs_.resize((std::size_t) kAllOutputs);
     session_.attachAudioHost(this);
+    session_.changes().addChangeListener(this);                  // the rig's mic inputs are followed (followRigInputs)
     manager_.addAudioCallback(this);                             // no device is open yet, so nothing starts here
 }
 
 AudioHost::~AudioHost() {
+    session_.changes().removeChangeListener(this);
     stopTimer();
     const bool playing = engine_.status().playingSerial != 0;
     changing_ = true;
@@ -106,8 +108,7 @@ juce::Result AudioHost::open(const DeviceChoice& choice) {
         if (wasRunning && onChanged) onChanged();
         return juce::Result::fail("Can't open " + choice.name + "." + (error.isNotEmpty() ? " " + error : juce::String()));
     }
-    last_choice_ = choice;
-    running_ = true;
+    deviceOpened(choice);
     session_.setDeviceRunning(true);
     deviceBack(device->getCurrentSampleRate(), device->getActiveOutputChannels().countNumberOfSetBits());
     return juce::Result::ok();
@@ -188,6 +189,11 @@ int AudioHost::inputChannels() const {
     return isOpen() ? manager_.getCurrentAudioDevice()->getActiveInputChannels().countNumberOfSetBits() : 0;
 }
 
+int AudioHost::deviceInputCount() const {
+    if (!isOpen() || manager_.getCurrentAudioDevice()->getTypeName() != "ASIO") return 0;
+    return manager_.getCurrentAudioDevice()->getInputChannelNames().size();
+}
+
 bool AudioHost::inputsAvailable() const { return isOpen() && manager_.getCurrentAudioDevice()->getTypeName() == "ASIO"; }
 
 double AudioHost::audioLoad() const { return isOpen() ? std::clamp(manager_.getCpuUsage(), 0.0, 1.0) : 0.0; }
@@ -199,6 +205,36 @@ int AudioHost::dropouts() const {
 }
 
 void AudioHost::resetDropouts() { xrun_base_ = isOpen() ? std::max(0, manager_.getCurrentAudioDevice()->getXRunCount()) : 0; }
+
+// ---- Following the rig's mic inputs ------------------------------------------------------------------------------------
+
+void AudioHost::deviceOpened(const DeviceChoice& choice) {
+    last_choice_ = choice;
+    running_ = true;
+}
+
+void AudioHost::changeListenerCallback(juce::ChangeBroadcaster*) { followRigInputs(); }
+
+void AudioHost::followRigInputs() {
+    if (!last_choice_.has_value() || session_.mode() == Mode::Show) return;   // a show never reopens its device
+    const auto* binding = bindingForThisComputer(session_);
+    const auto* rig = session_.model().rig(session_.rigId());
+    if (binding == nullptr || rig == nullptr) return;
+    const auto wanted = choiceFor(*rig, *binding);
+    // Another device is Setup's to open; the same number of inputs needs nothing.
+    if (wanted.type != last_choice_->type || !wanted.name.equalsIgnoreCase(last_choice_->name)
+        || wanted.inputChannels == last_choice_->inputChannels)
+        return;
+    if (lost_) {
+        last_choice_->inputChannels = wanted.inputChannels;      // the retry opens it with them
+        return;
+    }
+    if (!running_) return;                                       // closed on purpose: nothing opens by itself
+    const auto status = engine_.status();
+    if (status.state != engine::PlayState::Stopped || status.inGap) return;   // never mid-song: asked again at the stop
+    if (onReopenForInputs) onReopenForInputs();
+    else openFromRig();
+}
 
 // ---- The audio thread --------------------------------------------------------------------------------------------------
 
