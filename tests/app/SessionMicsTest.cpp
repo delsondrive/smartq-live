@@ -283,3 +283,14 @@ TEST_CASE("the autotune page held open tunes the mic while stopped, in Edit mode
     s.enterShow();                                               // a show lets go of it
     CHECK(test::centsBetween(pitchOf(feed(s, voice, 32768, 12288)), sung) == Catch::Approx(0.0).margin(5.0));
 }
+
+TEST_CASE("a gain drag changes the level of the mic that plays, without making the mics again", "[session-mics]") {
+    DemoSession d; auto& s = *d.session;
+    const auto id = addMic(s, "Lead vox");
+    const std::vector<float> input((std::size_t) kRate, 0.25f);
+    feed(s, input, 0, 4096);
+    const auto built = s.micsBuilt();
+    for (const float db : {1.0f, 3.0f, 6.0f}) s.setMicGain(id, db, "drag");
+    CHECK(s.micsBuilt() == built);
+    CHECK(feed(s, input, 0, 8192).back() == Catch::Approx(0.25f * model::dbToGain(6.0f)).margin(2e-3));
+}

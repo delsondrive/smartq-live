@@ -593,7 +593,6 @@ private:
     struct MicShape {                                            // what a LiveMics is made from, its chains' kinds aside
         juce::String roleId;
         int role = -1, channel = 1, delaySamples = 0;
-        float gainDb = 0.0f;
         bool operator==(const MicShape&) const = default;
     };
     std::shared_ptr<engine::LiveMics> live_mics_;                // the one sent to the engine; null with no inputs

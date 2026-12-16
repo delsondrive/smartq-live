@@ -2,10 +2,11 @@
 // levels and switches, each song's autotune, and what the engine plays of them (a LiveMics, and each song's SongTunes).
 //
 // The LiveMics is made here from the rig chosen now: each input's device channel, its row of the mix (model::roleIndex),
-// its gain, its chain (LiveEffects::updateMics, EffectPlace::Mic) and its delay (model::micDelaySamples, the largest any of
+// its chain (LiveEffects::updateMics, EffectPlace::Mic) and its delay (model::micDelaySamples, the largest any of
 // its songs' autotune voices needs). It is made again only when one of those changes, the chains' kinds included, or the
 // device starts (Engine::prepare drops it); a chain's setting goes into the chain that plays, and a mic's level, mute and
-// switches into the LiveMics that plays, so a fader or a knob never rebuilds anything.
+// switches and gain into the LiveMics that plays (starting from the gain it has), so a fader or a knob never rebuilds
+// anything.
 //
 // Each song the engine holds (the playing one and the cue) gets the autotune of each mic in it, as a SongTunes by the mic's
 // place in the rig's inputs, sent with its cue so it is heard from its first sample, and again whenever it differs from
@@ -303,7 +304,7 @@ void Session::refreshMics() {
     for (const auto& input : rig.inputs) {
         if ((int) shapes.size() >= engine::kMaxMics) break;
         shapes.push_back({input.roleId, model::roleIndex(band, input.roleId), input.channel,
-                          model::micDelaySamples(model_, input.roleId, rate), input.gainDb});
+                          model::micDelaySamples(model_, input.roleId, rate)});
     }
     const bool reshape = mics_fresh_ || shapes != mic_shapes_;
     mics_fresh_ = false;
@@ -315,7 +316,7 @@ void Session::refreshMics() {
         if (!mic_shapes_.empty()) {
             std::vector<engine::LiveMics::Mic> list;
             for (const auto& shape : mic_shapes_)
-                list.push_back({std::max(0, shape.channel - 1), shape.role, model::dbToGain(shape.gainDb),
+                list.push_back({std::max(0, shape.channel - 1), shape.role, model::dbToGain(inputIn(rig, shape.roleId) != nullptr ? inputIn(rig, shape.roleId)->gainDb : 0.0f),
                                 live_effects_.micChain(shape.roleId), shape.delaySamples});
             live_mics_ = engine::LiveMics::make(std::move(list), rate, block);
             ++mics_built_;
@@ -331,6 +332,7 @@ void Session::refreshMics() {
             const int mic = (int) i;
             const auto& id = mic_shapes_[i].roleId;
             const auto* input = inputIn(heard, id);
+            live_mics_->setGain(mic, model::dbToGain(input != nullptr ? input->gainDb : 0.0f));
             live_mics_->setLevel(mic, model::dbToGain(input != nullptr ? input->levelDb : 0.0f));
             live_mics_->setMuted(mic, mic_muted_.count(id) > 0);
             live_mics_->setTuneOff(mic, tuneOffTonight(id));

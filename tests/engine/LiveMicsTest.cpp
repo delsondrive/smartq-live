@@ -392,3 +392,39 @@ TEST_CASE("the mics allocate and free nothing on the audio thread", "[mics]") {
     CHECK(allocationCount() == 0);
     CHECK(deallocationCount() == 0);
 }
+
+TEST_CASE("setGain changes the input gain, glided, without making the mic again", "[mics]") {
+    auto mics = LiveMics::make({micOn(0, 0)}, kRate, kBlock);
+    const Channels input = constant(4800, 0.25f);
+    const auto before = play(*mics, input, oneBus(), 2);
+    CHECK(before[0].back() == Catch::Approx(0.25f));
+    mics->setGain(0, 2.0f);
+    const auto after = play(*mics, input, oneBus(), 2);
+    CHECK(after[0].back() == Catch::Approx(0.5f).margin(1e-3));
+    CHECK(after[0][0] < 0.3f);                                   // glided, not a step
+    // Whatever the block size, the same samples come out.
+    auto a = LiveMics::make({micOn(0, 0)}, kRate, kBlock), b = LiveMics::make({micOn(0, 0)}, kRate, kBlock);
+    play(*a, input, oneBus(), 2, 1);
+    play(*b, input, oneBus(), 2, 128);
+    a->setGain(0, 0.5f);
+    b->setGain(0, 0.5f);
+    CHECK(play(*a, input, oneBus(), 2, 1) == play(*b, input, oneBus(), 2, 128));
+}
+
+TEST_CASE("setGain allocates and frees nothing", "[mics]") {
+    auto mics = LiveMics::make({micOn(0, 0)}, kRate, kBlock);
+    Channels input = constant(kBlock, 0.25f);
+    Channels out(2, std::vector<float>(kBlock, 0.0f));
+    const float* in[1] = {input[0].data()};
+    float* o[2] = {out[0].data(), out[1].data()};
+    const MixSetup mix = oneBus();
+    mics->process(in, 1, kBlock, nullptr, false, nullptr);
+    {
+        AllocGuard guard;
+        mics->setGain(0, 3.0f);
+        mics->process(in, 1, kBlock, nullptr, false, nullptr);
+        mics->mixInto(o, 2, kBlock, mix);
+    }
+    CHECK(allocationCount() == 0);
+    CHECK(deallocationCount() == 0);
+}

@@ -43,10 +43,10 @@ const model::ComputerBinding* bindingOf(const app::Session& session) {
 SetupPage::SetupPage(app::Session& session, app::AudioHost* host, app::ControlInput* input, app::RemoteAccess* access,
                      app::RemoteServer* server)
     : session_(session), host_(host), duplicate_("Duplicate rig"), more_(juce::String::fromUTF8("\xe2\x8b\xaf")), tone_("Test tone"), clear_prepared_("Clear"),
-      grid_(session), midi_(session, input), cue_voice_(session) {
+      mics_(session, host), grid_(session), midi_(session, input), cue_voice_(session) {
     if (access != nullptr && server != nullptr) remote_ = std::make_unique<RemoteSetupPage>(session, *access, *server);
     for (auto* child : std::initializer_list<juce::Component*>{&rig_, &types_, &devices_, &rate_, &buffer_, &connection_, &duplicate_,
-                                                               &more_, &tone_, &clear_prepared_, &grid_})
+                                                               &more_, &tone_, &clear_prepared_, &mics_, &grid_})
         addAndMakeVisible(*child);
 
     juce::StringArray rates, buffers;
@@ -80,6 +80,14 @@ SetupPage::SetupPage(app::Session& session, app::AudioHost* host, app::ControlIn
     clear_prepared_.setTooltip("Deletes the prepared audio kept on this computer. Songs with effects are prepared again.");
     tone_.setTooltip("While it is on, click an output's name to hear a tone there.");
     grid_.onOutputPressed = [this](const juce::String& outputId) { return playTone(outputId); };
+    mics_.onOpenEffects = [this](const app::EffectsTarget& target, int index) {
+        if (onOpenEffects) onOpenEffects(target, index);
+    };
+    mics_.onBufferChosen = [this] { reopen(); };                  // the device opens again at the new buffer
+    mics_.onLayoutChanged = [this] {
+        resized();
+        repaint();
+    };
 
     addChildComponent(midi_);                                     // shown with its sub-tab
     addChildComponent(cue_voice_);
@@ -107,6 +115,7 @@ void SetupPage::visibilityChanged() {
     interfaces_for_.clear();                                      // a device may have come or gone while it was hidden
     refresh(true);
     grid_.refreshNow();                                           // it isn't told when the page is shown
+    mics_.refreshNow();
     if (midi_.isVisible()) midi_.refreshNow();
     if (cue_voice_.isVisible()) cue_voice_.refreshNow();
     if (remote_ != nullptr && remote_->isVisible()) remote_->refreshNow();
@@ -118,7 +127,7 @@ void SetupPage::showSubTab(SubTab tab) {
     const bool audio = tab == SubTab::Audio, midi = tab == SubTab::Midi;
     if (!audio) setTestTone(false);
     for (auto* child : std::initializer_list<juce::Component*>{&rig_, &types_, &devices_, &rate_, &buffer_, &connection_, &duplicate_,
-                                                               &more_, &tone_, &clear_prepared_, &grid_})
+                                                               &more_, &tone_, &clear_prepared_, &mics_, &grid_})
         child->setVisible(audio);
     midi_.setVisible(midi);                                       // shown, it reads the band again; hidden, it stops waiting
     cue_voice_.setVisible(tab == SubTab::CueVoice);
@@ -127,6 +136,7 @@ void SetupPage::showSubTab(SubTab tab) {
         interfaces_for_.clear();
         refresh(true);
         grid_.refreshNow();
+        mics_.refreshNow();
     }
     resized();
     repaint();
@@ -470,7 +480,9 @@ void SetupPage::resized() {
     fromRight(duplicate_, duplicateW, kControlHeight, kGroupGap);
     fromRight(connection_, pillW, kPillHeight, kGroupGap);
 
-    // The problems, then the grid in what is left.
+    // The mic inputs under it, then the problems, then the grid in what is left.
+    area.removeFromTop(kColumnGap);
+    mics_.setBounds(area.removeFromTop(std::min(mics_.idealHeight(), area.getHeight())));
     const int lines = static_cast<int>(problemLines().size());
     if (lines > 0) area.removeFromTop(kColumnGap);
     problems_ = area.removeFromTop(lines * kProblemHeight);

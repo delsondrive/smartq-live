@@ -31,7 +31,9 @@ struct RoutingState {
     struct Row {
         juce::String roleId, name;
         juce::Colour colour;
-        std::vector<Cell> cells;                                  // one a column
+        std::vector<Cell> cells;                                  // one a column; none on the heading
+        bool heading = false;                                     // the "MICS" line before the mic rows: no cells, no menu
+        bool mic = false;                                         // a live mic of this rig (a mic role: no role menu here)
         bool operator==(const Row&) const = default;
     };
     std::vector<Column> columns;
@@ -44,7 +46,8 @@ struct RoutingState {
     bool operator==(const RoutingState&) const = default;
 };
 
-// The session's rig as the band folder has it. Rows: the click, the cues, then the band's part roles in order (the pad comes
+// The session's rig as the band folder has it. Rows: the click, the cues, then the band's part roles in order, then, when the rig
+// has live mic inputs, a "MICS" heading and a row for each in the rig's order (Monitor and Foh outputs only; the pad comes
 // in a later stage). A cell model::mayRoute forbids is not allowed, and never shows as sent. With no host (tests, screenshots)
 // the interface is "Not connected" and its channel count unknown.
 RoutingState makeRoutingState(const app::Session&, const app::AudioHost*);

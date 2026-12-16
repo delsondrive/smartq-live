@@ -8,6 +8,7 @@
 
 #include "app/Session.h"
 #include "ui/CueVoicePage.h"
+#include "ui/MicInputsPanel.h"
 #include "ui/MidiSetupPage.h"
 #include "ui/RemoteSetupPage.h"
 #include "ui/RoutingGrid.h"
@@ -58,6 +59,9 @@ public:
 
     const RoutingState& state() const { return state_; }
     RoutingGrid& grid() { return grid_; }
+    MicInputsPanel& micInputs() { return mics_; }
+    // A click on a mic's slot in Mic inputs: the effects window over the page (AppShell::openEffects).
+    std::function<void(const app::EffectsTarget&, int index)> onOpenEffects;
     bool testToneOn() const { return tone_on_; }
     // The "Prepared audio on this computer: 4.2 GB of 20 GB" line under the grid and its Clear button (Edit mode, and only while
     // something is kept). Clear asks first; clearNow is what the question's "Clear" does.
@@ -117,6 +121,7 @@ private:
     juce::String prepared_text_;
     std::uint64_t prepared_revision_ = ~std::uint64_t(0);
     bool prepared_has_ = false, clear_asked_ = false;
+    MicInputsPanel mics_;
     RoutingGrid grid_;
     MidiSetupPage midi_;
     CueVoicePage cue_voice_;

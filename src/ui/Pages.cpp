@@ -62,7 +62,9 @@ void plugInPages(AppShell& shell, app::Session& session, app::AudioHost* host, a
     shell.setPageComponent(Page::Setlists, std::move(setlists));
     shell.setPageComponent(Page::SongEditor, std::move(editor));
     shell.setPageComponent(Page::Outputs, std::move(mixer));
-    shell.setPageComponent(Page::Setup, std::make_unique<SetupPage>(session, host, input, access, server));
+    auto setup = std::make_unique<SetupPage>(session, host, input, access, server);
+    setup->onOpenEffects = openEffects;                           // a click on a mic's slot in Mic inputs
+    shell.setPageComponent(Page::Setup, std::move(setup));
     // Show mode: the main view, and the stage view with the ring that fills while Space is held to stop.
     shell.setShowComponents(std::make_unique<MainView>(session), std::make_unique<StageView>(session, controller));
 }

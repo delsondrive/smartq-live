@@ -25,6 +25,8 @@ std::shared_ptr<LiveMics> LiveMics::make(std::vector<Mic> mics, double sampleRat
         State& s = live->mics_[static_cast<std::size_t>(m)];
         s.mic = std::move(mics[static_cast<std::size_t>(m)]);
         s.voice.assign(static_cast<std::size_t>(live->max_block_), 0.0f);
+        s.gainIn.store(s.mic.gain, std::memory_order_relaxed);
+        s.inGain.value = s.inGain.target = static_cast<double>(s.mic.gain);
         if (s.mic.delaySamples > 0) {
             s.tune = std::make_unique<tune::Autotune>();
             s.tune->prepare(sampleRate, s.mic.delaySamples, live->max_block_);
@@ -43,6 +45,10 @@ const LiveMics::State* LiveMics::at(int mic) const noexcept {
 
 void LiveMics::setLevel(int mic, float linear) noexcept {
     if (State* s = at(mic)) s->level.store(std::max(0.0f, linear), std::memory_order_relaxed);
+}
+
+void LiveMics::setGain(int mic, float linear) noexcept {
+    if (State* s = at(mic)) s->gainIn.store(std::max(0.0f, linear), std::memory_order_relaxed);
 }
 
 void LiveMics::setMuted(int mic, bool muted) noexcept {
@@ -96,16 +102,19 @@ void LiveMics::process(const float* const* in, int numIn, int frames, const Song
         State& s = mics_[static_cast<std::size_t>(m)];
         float* voice = s.voice.data();
 
-        // The input, after the gain.
+        // The input, after the gain (which glides per sample, so a drag never steps).
+        s.inGain.target = static_cast<double>(s.gainIn.load(std::memory_order_relaxed));
         const int channel = s.mic.inputChannel;
         const float* source = in != nullptr && channel >= 0 && channel < numIn ? in[channel] : nullptr;
         float inputPeak = 0.0f;
         if (source != nullptr) {
             for (int i = 0; i < frames; ++i) {
-                voice[i] = source[i] * s.mic.gain;
+                step(s.inGain);
+                voice[i] = source[i] * static_cast<float>(s.inGain.value);
                 inputPeak = std::max(inputPeak, std::abs(voice[i]));
             }
         } else {
+            for (int i = 0; i < frames; ++i) step(s.inGain);
             std::fill_n(voice, frames, 0.0f);   // still played on: the chain and the autotune keep counting samples
         }
 

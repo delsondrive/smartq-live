@@ -67,6 +67,7 @@ public:
     // Any thread; a mic out of range is ignored. Each is heard from the next process.
     void setLevel(int mic, float linear) noexcept;
     void setMuted(int mic, bool muted) noexcept;
+    void setGain(int mic, float linear) noexcept;               // the input gain (Mic::gain is where it starts); glided like the level
     void setTuneOff(int mic, bool off) noexcept;                 // Show mode's "autotune off", tonight only
     void setTuneWhileStopped(int mic, bool on) noexcept;         // Edit mode's autotune page held open
     // One writing thread (the control thread): the settings the page holds, played while tune while stopped is on and no
@@ -105,13 +106,14 @@ private:
         Mic mic;
         std::unique_ptr<tune::Autotune> tune;          // null when the mic has no delay
         std::vector<float> voice;                      // max_block_: this block's voice, for mixInto
-        std::atomic<float> level{1.0f};
+        std::atomic<float> level{1.0f}, gainIn{1.0f};
         std::atomic<bool> muted{false}, tuneOff{false}, whileStopped{false}, heldDry{false};
         LatestValue<tune::AutotuneSettings> pageSettings;   // setTuneSettings → the audio thread
         tune::AutotuneSettings page;                   // the audio thread's: the page's latest
         tune::AutotuneSettings sent;                   // the audio thread's: what the Autotune was last given
         bool haveSent = false;
         Smoothed gain;                                 // the level after mute
+        Smoothed inGain;                               // the input gain
         std::array<Smoothed, static_cast<std::size_t>(kMaxBuses) * 2> cells;   // by bus: left, right
     };
 

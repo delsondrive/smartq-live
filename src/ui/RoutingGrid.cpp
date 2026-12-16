@@ -7,6 +7,7 @@
 #include "app/AudioHost.h"
 #include "engine/MixSetup.h"
 #include "model/JsonObject.h"
+#include "model/Mics.h"
 #include "model/Routing.h"
 #include "model/Units.h"
 #include "ui/Format.h"
@@ -95,6 +96,26 @@ RoutingState makeRoutingState(const app::Session& session, const app::AudioHost*
         state.rows.push_back(std::move(row));
     }
 
+    // The rig's live mics after the parts: a "MICS" heading, then a row each in the rig's order. Mics go to Monitor and Foh
+    // outputs only; the others say why, as the pre-show check does.
+    if (!rig->inputs.empty()) {
+        state.rows.push_back({{}, "MICS", {}, {}, true, false});
+        for (const auto& input : rig->inputs) {
+            const auto mic = std::find_if(model.band().micRoles.begin(), model.band().micRoles.end(),
+                                          [&](const model::MicRoleDoc& m) { return m.id == input.roleId; });
+            if (mic == model.band().micRoles.end()) continue;
+            RoutingState::Row row{mic->id, mic->name, mic->colour, {}, false, true};
+            for (const auto& out : rig->outputs) {
+                RoutingState::Cell cell;
+                cell.allowed = model::mayRouteMic(out.label);
+                cell.whyNot = cell.allowed ? juce::String() : model::whyNot(model::RoleKind::Part, out.label);
+                cell.sent = cell.allowed && out.mix.count(mic->id) > 0;
+                row.cells.push_back(cell);
+            }
+            state.rows.push_back(std::move(row));
+        }
+    }
+
     const auto problems = model::checkRig(model.band(), *rig, channels);
     for (const bool blocks : {true, false})
         for (const auto& problem : problems)
@@ -151,7 +172,8 @@ public:
             drawOutputLabelPill(g, column.kind,
                                 pillRow.withSizeKeepingCentre(std::min(pillRow.getWidth(), outputLabelPillWidth(column.kind)), kOutputLabelPillHeight));
 
-            for (int r = 0; r < rows; ++r) paintCell(g, state.rows[static_cast<std::size_t>(r)].cells[static_cast<std::size_t>(c)], r, c);
+            for (int r = 0; r < rows; ++r)
+                if (!state.rows[static_cast<std::size_t>(r)].heading) paintCell(g, state.rows[static_cast<std::size_t>(r)].cells[static_cast<std::size_t>(c)], r, c);
         }
     }
 
@@ -199,7 +221,7 @@ private:
         if (p.y < kHeaderHeight) return {Part::Header, -1, column};
         const int row = (p.y - kHeaderHeight) / kRowHeight;
         const int rows = static_cast<int>(state.rows.size());
-        if (row < rows) return {Part::Cell, row, column};
+        if (row < rows && !state.rows[static_cast<std::size_t>(row)].heading) return {Part::Cell, row, column};
         return {};
     }
 
@@ -267,6 +289,12 @@ public:
             const auto row = juce::Rectangle<int>(0, kHeaderHeight + r * kRowHeight, getWidth(), kRowHeight);
             g.setColour(theme::rowLine);
             g.fillRect(row.withTop(row.getBottom() - 1));
+            if (state.rows[static_cast<std::size_t>(r)].heading) {   // "MICS": a caption over the mic rows
+                g.setColour(theme::dim);
+                g.setFont(headFont());
+                g.drawText(state.rows[static_cast<std::size_t>(r)].name, row.reduced(kCellPadX, 0), juce::Justification::bottomLeft, false);
+                continue;
+            }
             auto inside = row.reduced(kCellPadX, 0);
             g.setFont(nameFont());
             const auto& role = state.rows[static_cast<std::size_t>(r)];
@@ -283,6 +311,7 @@ public:
         if (!e.mods.isPopupMenu()) return;
         const int row = (e.y - kHeaderHeight) / kRowHeight;
         if (e.y < kHeaderHeight || row >= static_cast<int>(grid_.state_.rows.size())) return;
+        if (grid_.state_.rows[static_cast<std::size_t>(row)].heading || grid_.state_.rows[static_cast<std::size_t>(row)].mic) return;   // a mic is renamed in Mic inputs
         grid_.roleMenu(grid_.state_.rows[static_cast<std::size_t>(row)].roleId, *this);
     }
 
@@ -493,6 +522,7 @@ void RoutingGrid::clickCell(int row, int column) {
     if (!editable() || !juce::isPositiveAndBelow(row, static_cast<int>(state_.rows.size()))
         || !juce::isPositiveAndBelow(column, static_cast<int>(state_.columns.size())))
         return;
+    if (state_.rows[static_cast<std::size_t>(row)].heading) return;
     const auto& cell = state_.rows[static_cast<std::size_t>(row)].cells[static_cast<std::size_t>(column)];
     if (!cell.allowed) {                                          // never offered: the command would refuse it too
         say(cell.whyNot);
