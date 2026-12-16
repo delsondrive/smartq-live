@@ -80,7 +80,7 @@ TEST_CASE("a caution pill names each mic whose autotune is off tonight, in Show 
     CHECK(pillWith(makeTopBarState(s, nullptr, nullptr, Page::Setlists), "BV 1") == nullptr);
 }
 
-TEST_CASE("a compact mic strip's Tune button is TUNE or TUNE OFF and toggles, only where the song has autotune", "[ui][mixer][show-tune]") {
+TEST_CASE("a compact mic strip's Tune button is TUNE or TUNE OFF and toggles, only where the song has autotune switched on", "[ui][mixer][show-tune]") {
     MixerState::Strip m;
     m.target = {app::LevelTarget::Kind::Mic, {}, {}, {}, "lead"};
     m.name = "Lead vox";  m.db = -2.0f;  m.canMute = true;  m.mic = true;
@@ -108,6 +108,10 @@ TEST_CASE("a compact mic strip's Tune button is TUNE or TUNE OFF and toggles, on
     CHECK(strip.compactTuneText() == "TUNE OFF");
     click();
     CHECK(toggled == 2);  CHECK_FALSE(lastOff);
+
+    m.tune = MixerState::Strip::Tune{true, false, "Em"};          // the song's autotune switched off: nothing to switch off
+    strip.set(m, ChannelStrip::Size::Compact);
+    CHECK(strip.compactTuneText().isEmpty());  CHECK(strip.compactTuneArea().isEmpty());
 
     m.tune.reset();                                               // no autotune in this song: no button
     strip.set(m, ChannelStrip::Size::Compact);

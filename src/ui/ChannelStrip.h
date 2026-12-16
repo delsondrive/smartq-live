@@ -142,7 +142,8 @@ public:
     juce::String inputText() const;                               // "−14", "−∞"
     juce::Rectangle<int> inputLineArea() const;                   // empty on a strip without one
     // The compact (Show mode) mic strip's Tune (.tb, 84 px wide): "TUNE" in mint, "TUNE OFF" in caution amber once switched off
-    // tonight; only on a mic whose song has autotune. A press is onTuneOffToggle(the new "off tonight").
+    // tonight; only on a mic whose song has autotune switched on (none where it is switched off: that mic isn't tuned in this
+    // song, so a mint TUNE would mislead). A press is onTuneOffToggle(the new "off tonight").
     juce::Rectangle<int> compactTuneArea() const;                 // empty on any other strip
     juce::String compactTuneText() const;                         // "TUNE", "TUNE OFF"; "" with no button
     std::function<void(bool off)> onTuneOffToggle;
@@ -195,7 +196,7 @@ private:
     bool showsLink() const { return hasPanBar() && strip_.linkable; }
     bool showsInput() const { return strip_.mic && strip_.inputMeter.has_value() && size_ == Size::Full; }
     bool showsTune() const { return strip_.mic && size_ == Size::Full; }
-    bool showsCompactTune() const { return strip_.mic && size_ == Size::Compact && strip_.tune && strip_.tune->has; }
+    bool showsCompactTune() const { return strip_.mic && size_ == Size::Compact && strip_.tune && strip_.tune->has && strip_.tune->on; }
     bool showsSolo() const { return strip_.canSolo && size_ == Size::Full; }
     bool silent() const { return strip_.muted || strip_.silencedBySolo; }
     juce::Rectangle<int> faderArea() const;                       // what a fader drag starts on
